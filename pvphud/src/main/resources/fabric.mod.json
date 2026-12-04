@@ -2,16 +2,23 @@
   "schemaVersion": 1,
   "id": "pvphud",
   "version": "${version}",
-  "name": "PvP HUD",
-  "description": "Target HUD (itemy, zbroja, efekty), status HUD, własne hitboxy, marker na celu i własna tekstura ekwipunku. Tylko wizualne, client-side.",
-  "authors": ["Ty"],
+  "name": "Visuals",
+  "description": "Visuals by pawelek2583",
   "license": "MIT",
+  "authors": [
+    "pawelek2583"
+  ],
   "environment": "client",
   "entrypoints": {
-    "client": ["pl.pvphud.PvpHudClient"]
+    "client": [
+      "pl.pvphud.PvpHudClient"
+    ]
   },
   "mixins": [
-    { "config": "pvphud.mixins.json", "environment": "client" }
+    {
+      "config": "pvphud.mixins.json",
+      "environment": "client"
+    }
   ],
   "depends": {
     "fabricloader": ">=0.16.0",
