@@ -4,6 +4,7 @@
   "version": "${version}",
   "name": "Visuals",
   "description": "Visuals by pawelek2583",
+  "icon": "assets/pvphud/icon.png",
   "license": "MIT",
   "authors": [
     "pawelek2583"
