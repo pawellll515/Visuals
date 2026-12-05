@@ -717,7 +717,7 @@ public class ConfigScreen extends Screen {
         // Motywy
         List<Row> th = new ArrayList<>();
         th.add(new Header("Motywy kolorystyczne"));
-        for (Themes.Theme t : Themes.ALL) th.add(new Action(t.name(), "Zastosuj", () -> Themes.apply(t)));
+        for (Themes.Theme theme : Themes.ALL) th.add(new Action(theme.name(), "Zastosuj", () -> Themes.apply(theme)));
         th.add(new Info("Motyw zmienia kolory i zaokrąglenia menu i paneli."));
         cats.add(new Cat("Motywy", "Gotowe zestawy kolorów", th, null));
 
