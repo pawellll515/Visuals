@@ -1,0 +1,23 @@
+{
+  "schemaVersion": 1,
+  "id": "pvphud",
+  "version": "${version}",
+  "name": "Visuals",
+  "description": "Visuals by pawelek2583",
+  "icon": "assets/pvphud/icon.png",
+  "license": "MIT",
+  "authors": ["pawelek2583"],
+  "environment": "client",
+  "entrypoints": {
+    "client": ["pl.pvphud.PvpHudClient"]
+  },
+  "mixins": [
+    { "config": "pvphud.mixins.json", "environment": "client" }
+  ],
+  "depends": {
+    "fabricloader": ">=0.16.0",
+    "minecraft": "1.21.4",
+    "java": ">=21",
+    "fabric-api": "*"
+  }
+}
