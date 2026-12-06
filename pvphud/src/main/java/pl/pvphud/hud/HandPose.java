@@ -118,7 +118,8 @@ public final class HandPose {
 
         // Vanilla (generyczny item) robi w renderFirstPersonItem: translate(o*n, m, f) zależne od zamachu oraz
         // przesunięcie w dół o 0.6*equip (opuszczanie po uderzeniu). Cofamy oba, dokładnie w tym samym układzie.
-        if (vanillaOff && !p.isUsingItem() && !item.isOf(Items.CROSSBOW)) {
+        boolean usingThis = p.isUsingItem() && p.getActiveHand() == hand;   // tarcza w drugiej ręce nie liczy się
+        if (vanillaOff && !usingThis && !item.isOf(Items.CROSSBOW)) {
             double r = Math.sqrt(Math.max(0f, swingRaw));
             float n = (float) (-0.4 * Math.sin(r * Math.PI));
             float mm = (float) (0.2 * Math.sin(r * Math.PI * 2));
