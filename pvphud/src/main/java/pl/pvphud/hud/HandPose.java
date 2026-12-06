@@ -65,7 +65,8 @@ public final class HandPose {
      */
     private static float ownProgress(float real, float speed) {
         long now = System.currentTimeMillis();
-        if ((real > 0f && lastReal == 0f) || real < lastReal - 0.2f) animStart = now;
+        // nowy zamach: postęp rośnie od zera albo skacze w dół, ale NIE gdy zamach się kończy (real == 0)
+        if (real > 0f && (lastReal == 0f || real < lastReal - 0.2f)) animStart = now;
         lastReal = real;
         if (animStart == 0) return 0f;
         float t = (now - animStart) / (300f / Math.max(0.1f, speed));
