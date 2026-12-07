@@ -1,0 +1,12 @@
+{
+  "required": false,
+  "package": "pl.pvphud.mixin",
+  "compatibilityLevel": "JAVA_21",
+  "client": [
+    "HeldItemRendererMixin",
+    "CrosshairMixin"
+  ],
+  "injectors": {
+    "defaultRequire": 0
+  }
+}
