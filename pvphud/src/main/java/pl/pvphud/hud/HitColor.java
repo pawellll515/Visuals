@@ -1,4 +1,3 @@
-
 package pl.pvphud.hud;
 
 import net.minecraft.client.MinecraftClient;
