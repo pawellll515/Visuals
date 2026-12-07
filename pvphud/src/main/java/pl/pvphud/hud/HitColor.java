@@ -58,18 +58,6 @@ public final class HitColor {
         return original;
     }
 
-    public static int itemOverlay(int original) {
-        ModConfig k = ModConfig.I;
-
-        if (Boolean.TRUE.equals(ENTITY_HURT.get())
-                && k.hitColorEnabled
-                && k.hitColorItemsEnabled) {
-            return OverlayTexture.getUv(0.0F, true);
-        }
-
-        return original;
-    }
-
     public static void apply(MinecraftClient mc) {
         if (failed || mc.gameRenderer == null) return;
 
