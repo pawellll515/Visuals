@@ -1,3 +1,4 @@
+
 package pl.pvphud.hud;
 
 import net.minecraft.client.MinecraftClient;
@@ -110,7 +111,7 @@ public final class HitColor {
 
             if (image == null) return;
 
-            for (int y = 8; y < 16; y++) {
+            for (int y = 0; y < 8; y++) {
                 for (int x = 0; x < 16; x++) {
                     image.setColorArgb(x, y, want);
                 }
