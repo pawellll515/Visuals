@@ -5,15 +5,31 @@ import net.minecraft.client.render.entity.equipment.EquipmentRenderer;
 import net.minecraft.util.Identifier;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import pl.pvphud.hud.HitColor;
 
+/**
+ * Zbroja w vanilla jest rysowana warstwą "armor cutout", która w ogóle nie ma nakładki obrażeń
+ * (dlatego sama zmiana UV nic nie dawała). Gdy byt jest ranny, podmieniamy warstwę na
+ * "entity cutout", która nakładkę obsługuje, i podajemy UV obrażeń.
+ */
 @Mixin(EquipmentRenderer.class)
 public abstract class EquipmentRendererOverlayMixin {
 
+    private static boolean loggedHead;
     private static boolean loggedLayer;
     private static boolean loggedOverlay;
+
+    @Inject(method = "render", at = @At("HEAD"), require = 0)
+    private void pvphud$head(CallbackInfo ci) {
+        if (HitColor.armorTint() && !loggedHead) {
+            loggedHead = true;
+            System.out.println("[PvpHUD] 2/3 EquipmentRenderer.render wywolany podczas rannego bytu");
+        }
+    }
 
     @Redirect(
             method = "render",
