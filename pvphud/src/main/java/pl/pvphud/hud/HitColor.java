@@ -24,7 +24,13 @@ public final class HitColor {
     private static final ThreadLocal<ArrayDeque<Boolean>> HURT_STACK =
             ThreadLocal.withInitial(ArrayDeque::new);
 
+    private static boolean loggedHurt;
+
     public static void beginEntity(boolean hurt) {
+        if (hurt && !loggedHurt) {
+            loggedHurt = true;
+            System.out.println("[PvpHUD] 1/3 flaga hurt dziala (LivingEntityRendererMixin)");
+        }
         HURT_STACK.get().push(ENTITY_HURT.get());
         ENTITY_HURT.set(hurt);
     }
