@@ -9,11 +9,6 @@ import org.spongepowered.asm.mixin.injection.ModifyArg;
 import org.spongepowered.asm.mixin.injection.Redirect;
 import pl.pvphud.hud.HitColor;
 
-/**
- * Zbroja w vanilla jest rysowana warstwą "armor cutout", która w ogóle nie ma nakładki obrażeń
- * (dlatego sama zmiana UV nic nie dawała). Gdy byt jest ranny, podmieniamy warstwę na
- * "entity cutout", która nakładkę obsługuje, i podajemy UV obrażeń.
- */
 @Mixin(EquipmentRenderer.class)
 public abstract class EquipmentRendererOverlayMixin {
 
