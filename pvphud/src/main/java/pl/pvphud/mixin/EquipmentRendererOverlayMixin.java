@@ -4,13 +4,23 @@ package pl.pvphud.mixin;
 import net.minecraft.client.render.entity.equipment.EquipmentRenderer;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.ModifyArg;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import pl.pvphud.hud.HitColor;
 
 @Mixin(EquipmentRenderer.class)
 public abstract class EquipmentRendererOverlayMixin {
 
-    // Model.render z 4 argumentami
+    @Inject(
+            method = "render",
+            at = @At("HEAD"),
+            require = 0
+    )
+    private void pvphud$test(CallbackInfo ci) {
+        System.out.println("[PvpHUD] EquipmentRenderer.render działa!");
+    }
+
     @ModifyArg(
             method = "render(Lnet/minecraft/client/render/entity/equipment/EquipmentModel$LayerType;Lnet/minecraft/registry/RegistryKey;Lnet/minecraft/client/model/Model;Lnet/minecraft/item/ItemStack;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;I)V",
             at = @At(
@@ -24,7 +34,6 @@ public abstract class EquipmentRendererOverlayMixin {
         return HitColor.armorOverlay(overlay);
     }
 
-    // Model.render z 5 argumentami
     @ModifyArg(
             method = "render(Lnet/minecraft/client/render/entity/equipment/EquipmentModel$LayerType;Lnet/minecraft/registry/RegistryKey;Lnet/minecraft/client/model/Model;Lnet/minecraft/item/ItemStack;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;I)V",
             at = @At(
@@ -38,7 +47,6 @@ public abstract class EquipmentRendererOverlayMixin {
         return HitColor.armorOverlay(overlay);
     }
 
-    // Wersja render z dodatkową teksturą – 4 argumenty
     @ModifyArg(
             method = "render(Lnet/minecraft/client/render/entity/equipment/EquipmentModel$LayerType;Lnet/minecraft/registry/RegistryKey;Lnet/minecraft/client/model/Model;Lnet/minecraft/item/ItemStack;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;ILnet/minecraft/util/Identifier;)V",
             at = @At(
@@ -52,7 +60,6 @@ public abstract class EquipmentRendererOverlayMixin {
         return HitColor.armorOverlay(overlay);
     }
 
-    // Wersja render z dodatkową teksturą – 5 argumentów
     @ModifyArg(
             method = "render(Lnet/minecraft/client/render/entity/equipment/EquipmentModel$LayerType;Lnet/minecraft/registry/RegistryKey;Lnet/minecraft/client/model/Model;Lnet/minecraft/item/ItemStack;Lnet/minecraft/client/util/math/MatrixStack;Lnet/minecraft/client/render/VertexConsumerProvider;ILnet/minecraft/util/Identifier;)V",
             at = @At(
