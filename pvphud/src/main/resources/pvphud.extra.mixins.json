@@ -1,3 +1,4 @@
+
 {
   "required": false,
   "package": "pl.pvphud.mixin",
@@ -5,8 +6,7 @@
   "client": [
     "HeldItemRendererMixin",
     "CrosshairMixin",
-    "ArmorFeatureRendererMixin",
-    "PlayerHeldItemFeatureRendererMixin",
+    "LivingEntityRendererMixin",
     "ModelOverlayMixin",
     "ItemRenderStateMixin"
   ],
