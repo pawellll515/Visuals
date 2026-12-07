@@ -1,3 +1,4 @@
+
 {
   "required": false,
   "package": "pl.pvphud.mixin",
@@ -7,9 +8,10 @@
     "CrosshairMixin",
     "LivingEntityRendererMixin",
     "ModelOverlayMixin",
-    "ItemRenderStateMixin",
     "ModelPartOverlayMixin",
-    "ItemLayerRenderStateMixin"
+    "ItemRenderStateMixin",
+    "ItemLayerRenderStateMixin",
+    "EquipmentRendererOverlayMixin"
   ],
   "injectors": {
     "defaultRequire": 0
