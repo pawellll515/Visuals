@@ -1,3 +1,4 @@
+
 package pl.pvphud.mixin;
 
 import net.minecraft.client.network.AbstractClientPlayerEntity;
@@ -12,31 +13,69 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import pl.pvphud.hud.HandPose;
+import pl.pvphud.hud.HitColor;
 
-/** Ułożenie itemów w 1. osobie + własna animacja uderzenia. Osobny plik konfiguracji mixinów, "required": false. */
 @Mixin(HeldItemRenderer.class)
 public abstract class HeldItemRendererMixin {
 
     @Inject(method = "renderFirstPersonItem", at = @At("HEAD"), require = 0)
-    private void pvphud$pre(AbstractClientPlayerEntity player, float tickDelta, float pitch, Hand hand,
-                            float swingProgress, ItemStack item, float equipProgress, MatrixStack matrices,
-                            VertexConsumerProvider vertexConsumers, int light, CallbackInfo ci) {
+    private void pvphud$pre(
+            AbstractClientPlayerEntity player,
+            float tickDelta,
+            float pitch,
+            Hand hand,
+            float swingProgress,
+            ItemStack item,
+            float equipProgress,
+            MatrixStack matrices,
+            VertexConsumerProvider vertexConsumers,
+            int light,
+            CallbackInfo ci
+    ) {
         matrices.push();
+
+        HitColor.beginEntity(player.hurtTime > 0);
+
         HandPose.vanillaOff = HandPose.swingActive(item, hand);
-        HandPose.apply(player, hand, item, tickDelta, swingProgress, equipProgress, matrices);
+
+        HandPose.apply(
+                player,
+                hand,
+                item,
+                tickDelta,
+                swingProgress,
+                equipProgress,
+                matrices
+        );
     }
 
     @Inject(method = "renderFirstPersonItem", at = @At("RETURN"), require = 0)
-    private void pvphud$post(AbstractClientPlayerEntity player, float tickDelta, float pitch, Hand hand,
-                             float swingProgress, ItemStack item, float equipProgress, MatrixStack matrices,
-                             VertexConsumerProvider vertexConsumers, int light, CallbackInfo ci) {
+    private void pvphud$post(
+            AbstractClientPlayerEntity player,
+            float tickDelta,
+            float pitch,
+            Hand hand,
+            float swingProgress,
+            ItemStack item,
+            float equipProgress,
+            MatrixStack matrices,
+            VertexConsumerProvider vertexConsumers,
+            int light,
+            CallbackInfo ci
+    ) {
         HandPose.vanillaOff = false;
+        HitColor.endEntity();
+
         matrices.pop();
     }
 
-    /** Vanilla zamach itemu (przechył + ruch) jest pomijany, gdy działa własna animacja. */
     @Inject(method = "applySwingOffset", at = @At("HEAD"), cancellable = true, require = 0)
-    private void pvphud$noVanillaSwing(MatrixStack matrices, Arm arm, float swingProgress, CallbackInfo ci) {
+    private void pvphud$noVanillaSwing(
+            MatrixStack matrices,
+            Arm arm,
+            float swingProgress,
+            CallbackInfo ci
+    ) {
         if (HandPose.vanillaOff) ci.cancel();
     }
 }
