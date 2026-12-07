@@ -7,10 +7,6 @@
     "HeldItemRendererMixin",
     "CrosshairMixin",
     "LivingEntityRendererMixin",
-    "ModelOverlayMixin",
-    "ModelPartOverlayMixin",
-    "ItemRenderStateMixin",
-    "ItemLayerRenderStateMixin",
     "EquipmentRendererOverlayMixin"
   ],
   "injectors": {
