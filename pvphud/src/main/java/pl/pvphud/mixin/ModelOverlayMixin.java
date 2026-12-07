@@ -1,4 +1,3 @@
-
 package pl.pvphud.mixin;
 
 import net.minecraft.client.model.Model;
