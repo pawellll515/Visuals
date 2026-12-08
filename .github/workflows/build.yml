@@ -48,3 +48,59 @@ jobs:
           path: |
             ${{ matrix.dir }}/build/libs/*.jar
             !${{ matrix.dir }}/build/libs/*-sources.jar
+
+      # Tylko 1.21.11: zrzut prawdziwych sygnatur klas Minecrafta/Fabric API (javap), zeby port renderingu
+      # (hitboxy, marker, zbroja) opierac na faktach, a nie na zgadywaniu. Nie wplywa na jar.
+      - name: Dump API (1.21.11)
+        if: always() && matrix.mc == '1.21.11'
+        continue-on-error: true
+        run: |
+          set +e
+          OUT="$GITHUB_WORKSPACE/api-dump"
+          mkdir -p "$OUT"
+          find "$HOME/.gradle" "$PWD" -name '*.jar' -size +10M 2>/dev/null > "$OUT/big-jars.txt"
+          MC=""
+          while read -r j; do
+            if unzip -l "$j" 2>/dev/null | grep -q 'net/minecraft/client/render/entity/equipment/EquipmentRenderer.class'; then MC="$j"; break; fi
+          done < "$OUT/big-jars.txt"
+          echo "$MC" > "$OUT/mc-jar.txt"
+          if [ -n "$MC" ]; then
+            unzip -l "$MC" | awk '{print $4}' | grep -E '^net/minecraft/client/' | sed 's/\.class$//' | tr / . > "$OUT/class-list.txt"
+            for c in net.minecraft.client.render.entity.equipment.EquipmentRenderer \
+                     net.minecraft.client.render.entity.feature.ArmorFeatureRenderer \
+                     net.minecraft.client.render.entity.feature.HeldItemFeatureRenderer \
+                     net.minecraft.client.render.entity.LivingEntityRenderer \
+                     net.minecraft.client.render.item.HeldItemRenderer; do
+              javap -p -c -classpath "$MC" "$c" > "$OUT/$c.bytecode.txt" 2>&1
+            done
+            for c in net.minecraft.client.model.Model \
+                     net.minecraft.client.render.RenderLayer \
+                     net.minecraft.client.render.Camera \
+                     net.minecraft.client.render.GameRenderer \
+                     net.minecraft.client.render.WorldRenderer \
+                     net.minecraft.client.render.OverlayTexture \
+                     net.minecraft.client.render.entity.state.LivingEntityRenderState \
+                     net.minecraft.client.gui.DrawContext \
+                     net.minecraft.client.render.VertexConsumerProvider \
+                     net.minecraft.client.render.VertexConsumer; do
+              javap -p -classpath "$MC" "$c" > "$OUT/$c.txt" 2>&1
+            done
+            for c in $(grep -E '^net\.minecraft\.client\.render\.(command|state)\.' "$OUT/class-list.txt"); do
+              javap -p -classpath "$MC" "$c" >> "$OUT/command-and-state-classes.txt" 2>&1
+            done
+          fi
+          for f in $(find "$HOME/.gradle" "$PWD" -name '*fabric-rendering-v1*.jar' 2>/dev/null | grep -v sources | head -3); do
+            echo "$f" >> "$OUT/fabric-jars.txt"
+            for c in $(unzip -l "$f" | awk '{print $4}' | grep -E '^net/fabricmc/fabric/api/client/rendering/v1/' | sed 's/\.class$//' | tr / .); do
+              javap -p -classpath "$f" "$c" >> "$OUT/fabric-rendering-api.txt" 2>&1
+            done
+          done
+          ls -la "$OUT"
+
+      - name: Upload API dump
+        if: always() && matrix.mc == '1.21.11'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: api-dump-1.21.11
+          path: api-dump
