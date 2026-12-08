@@ -50,7 +50,8 @@ public final class ArmorLayers {
 
     private static Identifier find(Object o, int depth, Map<Object, Boolean> seen) throws Exception {
         if (o == null) return null;
-        if (o instanceof Identifier id) return id;
+        // Tylko prawdziwa tekstura (np. textures/entity/equipment/.../diamond.png), nie np. nazwa potoku renderowania.
+        if (o instanceof Identifier id) return id.getPath().startsWith("textures/") ? id : null;
         if (o instanceof Optional<?> opt) return opt.isPresent() ? find(opt.get(), depth, seen) : null;
         if (depth > 7 || o instanceof String || o instanceof Number || o instanceof Boolean || o instanceof Enum<?>) return null;
         if (seen.put(o, Boolean.TRUE) != null) return null;
