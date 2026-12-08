@@ -7,7 +7,9 @@ import net.minecraft.client.render.entity.equipment.EquipmentRenderer;
 import net.minecraft.util.Identifier;
 import org.spongepowered.asm.mixin.Mixin;
 import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.Redirect;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import pl.pvphud.hud.HitColor;
 
 /**
@@ -18,6 +20,16 @@ import pl.pvphud.hud.HitColor;
 public abstract class EquipmentRendererOverlayMixin {
 
     private static boolean loggedLayer;
+    private static int enteredLogs;
+    private static int layerSeen;
+
+    @Inject(method = "render", at = @At("HEAD"), require = 0)
+    private void pvphud$head(CallbackInfo ci) {
+        if (enteredLogs < 4 && (HitColor.armorTint() || enteredLogs == 0)) {
+            enteredLogs++;
+            System.out.println("[PvpHUD] 2/3 EquipmentRenderer.render wywolany (" + HitColor.debugState() + ")");
+        }
+    }
 
     @Redirect(
             method = "render",
@@ -26,6 +38,10 @@ public abstract class EquipmentRendererOverlayMixin {
             require = 0
     )
     private RenderLayer pvphud$layer(Identifier texture) {
+        if (layerSeen < 2) {
+            layerSeen++;
+            System.out.println("[PvpHUD] redirect warstwy dotarl (" + HitColor.debugState() + ")");
+        }
         if (HitColor.armorTint()) {
             if (!loggedLayer) {
                 loggedLayer = true;
