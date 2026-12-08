@@ -36,7 +36,13 @@ public final class ArmorLayers {
     private static RenderLayer compute(RenderLayer layer) {
         try {
             if (!String.valueOf(layer).contains("armor_cutout_no_cull")) return layer;
+            String low = String.valueOf(layer).toLowerCase();
+            if (low.contains("elytra") || low.contains("cape") || low.contains("wings")) return layer;   // peleryny / elytry bez zmian
             Identifier id = find(layer, 0, new IdentityHashMap<>());
+            if (id != null) {
+                String path = id.getPath().toLowerCase();
+                if (path.contains("elytra") || path.contains("cape") || path.contains("wings")) return layer;
+            }
             if (id == null) {
                 System.out.println("[PvpHUD] zbroja: nie znaleziono tekstury w warstwie");
                 return layer;
