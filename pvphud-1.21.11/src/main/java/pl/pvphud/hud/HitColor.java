@@ -51,6 +51,11 @@ public final class HitColor {
         }
     }
 
+    /** Do logów diagnostycznych. */
+    public static String debugState() {
+        return "hurt=" + ENTITY_HURT.get() + ", zbroja=" + ModConfig.I.hitColorArmorEnabled;
+    }
+
     /** True, gdy aktualnie rysowany byt jest ranny i podświetlanie zbroi jest włączone. */
     public static boolean armorTint() {
         return Boolean.TRUE.equals(ENTITY_HURT.get()) && ModConfig.I.hitColorArmorEnabled;
