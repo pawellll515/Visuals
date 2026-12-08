@@ -61,12 +61,24 @@ public final class HitColor {
         return Boolean.TRUE.equals(ENTITY_HURT.get()) && ModConfig.I.hitColorArmorEnabled;
     }
 
-    /** Modele bez nakładki (UV domyślne) dostają nakładkę obrażeń, gdy byt jest ranny. */
-    public static int armorOverlay(int original) {
-        if (original == OverlayTexture.DEFAULT_UV && armorTint()) {
-            return OverlayTexture.getUv(0.0F, true);
-        }
-        return original;
+    /**
+     * Kolor wierzchołków zbroi po trafieniu: zbroja nie ma nakładki obrażeń, ale respektuje kolor modelu
+     * (tak jak farbowanie), więc mnożymy go przez kolor trafienia (własny albo vanilla czerwony) z siłą = krycie.
+     */
+    public static int armorColor(int base) {
+        ModConfig k = ModConfig.I;
+        int tint = k.hitColorEnabled ? k.hitColor : 0xFFFF0000;
+        float o = k.hitColorEnabled ? Math.max(0f, Math.min(1f, k.hitOpacity)) : 0.7f;
+
+        int a = base >>> 24;
+        int r = mul((base >> 16) & 255, (tint >> 16) & 255, o);
+        int g = mul((base >> 8) & 255, (tint >> 8) & 255, o);
+        int b = mul(base & 255, tint & 255, o);
+        return (a << 24) | (r << 16) | (g << 8) | b;
+    }
+
+    private static int mul(int c, int t, float o) {
+        return Math.max(0, Math.min(255, Math.round(c * ((1f - o) + o * t / 255f))));
     }
 
     public static void apply(MinecraftClient mc) {
