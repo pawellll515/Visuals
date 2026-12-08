@@ -68,7 +68,10 @@ public final class HitColor {
     public static int armorColor(int base) {
         ModConfig k = ModConfig.I;
         int tint = k.hitColorEnabled ? k.hitColor : 0xFFFF0000;
-        float o = k.hitColorEnabled ? Math.max(0f, Math.min(1f, k.hitOpacity)) : 0.7f;
+        // "Krycie" jak w nakładce obrażeń: to ile ORYGINALNEJ tekstury zostaje (1 = brak koloru, 0.1 = prawie sam kolor).
+        // Siła koloru trafienia to więc 1 - krycie (vanilla: alfa 0.7 -> 30% koloru).
+        float keep = k.hitColorEnabled ? Math.max(0f, Math.min(1f, k.hitOpacity)) : 0.7f;
+        float o = 1f - keep;
 
         int a = base >>> 24;
         int r = mul((base >> 16) & 255, (tint >> 16) & 255, o);
