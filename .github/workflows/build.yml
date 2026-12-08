@@ -82,7 +82,12 @@ jobs:
                      net.minecraft.client.render.entity.state.LivingEntityRenderState \
                      net.minecraft.client.gui.DrawContext \
                      net.minecraft.client.render.VertexConsumerProvider \
-                     net.minecraft.client.render.VertexConsumer; do
+                     net.minecraft.client.render.VertexConsumer \
+                     net.minecraft.client.render.RenderLayers \
+                     net.minecraft.client.render.TexturedRenderLayers \
+                     net.minecraft.client.render.RenderSetup \
+                     net.minecraft.client.gl.RenderPipelines \
+                     net.minecraft.client.render.state.WorldRenderState; do
               javap -p -classpath "$MC" "$c" > "$OUT/$c.txt" 2>&1
             done
             for c in $(grep -E '^net\.minecraft\.client\.render\.(command|state)\.' "$OUT/class-list.txt"); do
@@ -91,7 +96,7 @@ jobs:
           fi
           for f in $(find "$HOME/.gradle" "$PWD" -name '*fabric-rendering-v1*.jar' 2>/dev/null | grep -v sources | head -3); do
             echo "$f" >> "$OUT/fabric-jars.txt"
-            for c in $(unzip -l "$f" | awk '{print $4}' | grep -E '^net/fabricmc/fabric/api/client/rendering/v1/' | sed 's/\.class$//' | tr / .); do
+            for c in $(unzip -l "$f" | awk '{print $4}' | grep -E '^net/fabricmc/fabric/api/client/rendering/v1/.*\.class$' | sed 's/\.class$//' | tr / .); do
               javap -p -classpath "$f" "$c" >> "$OUT/fabric-rendering-api.txt" 2>&1
             done
           done
