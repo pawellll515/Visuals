@@ -23,6 +23,12 @@ public final class ArmorLayers {
     private static final Map<RenderLayer, RenderLayer> CACHE = new HashMap<>();
     private static int logs;
 
+    /** Peleryny, elytry i skrzydła nie są zbroją - mod nie może ich ruszać. */
+    public static boolean isExcluded(RenderLayer layer) {
+        String s = String.valueOf(layer).toLowerCase();
+        return s.contains("elytra") || s.contains("cape") || s.contains("wings");
+    }
+
     /** Zwraca warstwę z nakładką obrażeń albo tę samą warstwę, jeśli nie udało się znaleźć tekstury. */
     public static RenderLayer map(RenderLayer layer) {
         RenderLayer r = CACHE.get(layer);
