@@ -6,7 +6,8 @@
     "HeldItemRendererMixin",
     "CrosshairMixin",
     "LivingEntityRendererMixin",
-    "EquipmentRendererOverlayMixin"
+    "ArmorTintBatchingMixin",
+    "ArmorTintOrderedMixin"
   ],
   "injectors": {
     "defaultRequire": 0
