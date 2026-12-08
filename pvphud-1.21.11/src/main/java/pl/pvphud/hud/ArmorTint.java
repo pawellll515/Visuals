@@ -27,6 +27,7 @@ public final class ArmorTint {
             System.out.println("[PvpHUD] warstwa przy rannym bycie: " + name);
         }
         if (!name.contains("armor_cutout") && !name.contains("armor_translucent")) return false;
+        if (ArmorLayers.isExcluded(layer)) return false;   // peleryny / elytry bez zmian
 
         // Preferowane: warstwa z nakładką obrażeń (identycznie jak ciało gracza, 0.1 = sam kolor).
         RenderLayer withOverlay = ArmorLayers.map(layer);
