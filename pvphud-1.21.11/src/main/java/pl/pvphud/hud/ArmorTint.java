@@ -1,6 +1,7 @@
 package pl.pvphud.hud;
 
 import net.minecraft.client.model.Model;
+import net.minecraft.client.render.OverlayTexture;
 import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.render.command.ModelCommandRenderer;
 import net.minecraft.client.render.command.RenderCommandQueue;
@@ -27,10 +28,20 @@ public final class ArmorTint {
         }
         if (!name.contains("armor_cutout") && !name.contains("armor_translucent")) return false;
 
+        // Preferowane: warstwa z nakładką obrażeń (identycznie jak ciało gracza, 0.1 = sam kolor).
+        RenderLayer withOverlay = ArmorLayers.map(layer);
+        boolean overlayWorks = withOverlay != layer;
+
         busy = true;
         try {
-            queue.submitModel(model, state, matrices, layer, light, overlay, HitColor.armorColor(color),
-                    sprite, outline, crumbling);
+            if (overlayWorks) {
+                queue.submitModel(model, state, matrices, withOverlay, light,
+                        OverlayTexture.getUv(0.0F, true), color, sprite, outline, crumbling);
+            } else {
+                // Awaryjnie: mnożenie koloru wierzchołków.
+                queue.submitModel(model, state, matrices, layer, light, overlay, HitColor.armorColor(color),
+                        sprite, outline, crumbling);
+            }
         } finally {
             busy = false;
         }
