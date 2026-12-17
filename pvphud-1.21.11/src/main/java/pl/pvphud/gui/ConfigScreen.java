@@ -764,19 +764,19 @@ public class ConfigScreen extends Screen {
         cats.add(new Cat("Hitboxy i marker", "Kolor, grubość, obracający się kwadrat", h, null));
 
         // Kostki ze szlakiem
-        List<Row> cb = new ArrayList<>();
-        cb.add(new Header("Kostki wokół celu"));
-        cb.add(toggle("Kostki włączone", () -> ModConfig.I.cubesEnabled, v -> ModConfig.I.cubesEnabled = v));
-        cb.add(color("Kolor kostek", () -> ModConfig.I.cubesColor, v -> ModConfig.I.cubesColor = v));
-        cb.add(slider("Liczba kostek", 1, 3, 1, "%.0f", () -> ModConfig.I.cubesCount, v -> ModConfig.I.cubesCount = (int) v));
-        cb.add(new Cycle("Tryb ruchu", new String[]{"Orbita", "Losowe latanie"},
+        List<Row> cubeRows = new ArrayList<>();
+        cubeRows.add(new Header("Kostki wokół celu"));
+        cubeRows.add(toggle("Kostki włączone", () -> ModConfig.I.cubesEnabled, v -> ModConfig.I.cubesEnabled = v));
+        cubeRows.add(color("Kolor kostek", () -> ModConfig.I.cubesColor, v -> ModConfig.I.cubesColor = v));
+        cubeRows.add(slider("Liczba kostek", 1, 3, 1, "%.0f", () -> ModConfig.I.cubesCount, v -> ModConfig.I.cubesCount = (int) v));
+        cubeRows.add(new Cycle("Tryb ruchu", new String[]{"Orbita", "Losowe latanie"},
                 () -> ModConfig.I.cubesMode, v -> ModConfig.I.cubesMode = v));
-        cb.add(slider("Rozmiar kostek", 2, 10, 0.5, "%.1f", () -> ModConfig.I.cubesSize, v -> ModConfig.I.cubesSize = (float) v));
-        cb.add(slider("Prędkość", 0.2, 4, 0.1, "%.1fx", () -> ModConfig.I.cubesSpeed, v -> ModConfig.I.cubesSpeed = (float) v));
-        cb.add(slider("Długość szlaku", 0.1, 1, 0.05, "%.2f s", () -> ModConfig.I.cubesTrail, v -> ModConfig.I.cubesTrail = (float) v));
-        cb.add(toggle("Kostki 3D (wyłącz = płaskie, lżejsze)", () -> ModConfig.I.cubes3D, v -> ModConfig.I.cubes3D = v));
-        cb.add(new Info("Kostki są widoczne tylko, gdy patrzysz na gracza, którego możesz uderzyć."));
-        cats.add(new Cat("Kostki", "Kostki ze szlakiem wokół celu", cb, null));
+        cubeRows.add(slider("Rozmiar kostek", 2, 10, 0.5, "%.1f", () -> ModConfig.I.cubesSize, v -> ModConfig.I.cubesSize = (float) v));
+        cubeRows.add(slider("Prędkość", 0.2, 4, 0.1, "%.1fx", () -> ModConfig.I.cubesSpeed, v -> ModConfig.I.cubesSpeed = (float) v));
+        cubeRows.add(slider("Długość szlaku", 0.1, 1, 0.05, "%.2f s", () -> ModConfig.I.cubesTrail, v -> ModConfig.I.cubesTrail = (float) v));
+        cubeRows.add(toggle("Kostki 3D (wyłącz = płaskie, lżejsze)", () -> ModConfig.I.cubes3D, v -> ModConfig.I.cubes3D = v));
+        cubeRows.add(new Info("Kostki są widoczne tylko, gdy patrzysz na gracza, którego możesz uderzyć."));
+        cats.add(new Cat("Kostki", "Kostki ze szlakiem wokół celu", cubeRows, null));
 
         // Wygląd i animacje
         List<Row> a = new ArrayList<>();
