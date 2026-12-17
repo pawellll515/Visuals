@@ -19,6 +19,8 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Random;
 
 /**
@@ -56,14 +58,22 @@ public final class CubeFx {
         }
     }
 
+    private static final class Spark {
+        double x, y, z;
+        float vx, vy, vz, age, life;
+    }
+
     private static final class Cube {
         // wspólne
         double wx, wy, wz;                       // pozycja w świecie (po ostatniej aktualizacji)
         final ArrayDeque<Sample> trail = new ArrayDeque<>();
         float sampleAcc;
         final Vector3f spinAxis = randomUnit();
-        float spin;
-        final float spinSpeed = 3f + RNG.nextFloat() * 4f;
+        float spin = RNG.nextFloat() * 6.2832f;   // w orbicie skała ma stałą orientację, w locie losowym się obraca
+        final float spinSpeed = 2f + RNG.nextFloat() * 3f;
+        final float[] noise = makeNoise();        // nierówności "skały"
+        final List<Spark> sparks = new ArrayList<>();
+        float sparkAcc;
 
         // orbita
         float shell;                             // odległość powłoki od hitboxu
@@ -137,9 +147,11 @@ public final class CubeFx {
             c.wx = cx + c.rx;
             c.wy = cy + c.ry;
             c.wz = cz + c.rz;
-            c.spin += c.spinSpeed * dt;
+            if (k.cubesMode == 1) c.spin += c.spinSpeed * dt;
         }
         if (k.cubesMode == 1) separate(dt, speed, hx, hy);
+        float rockR = Math.max(0.01f, k.cubesSize * 0.01f) * 1.15f;
+        for (Cube c : cubes) updateSparks(c, dt, k.cubes3D && k.cubesSparks, rockR);
 
         // próbkowanie szlaku i usuwanie starych punktów
         for (Cube c : cubes) {
@@ -326,7 +338,112 @@ public final class CubeFx {
         }
     }
 
+    // ---------------- iskry ----------------
+
+    private static void updateSparks(Cube c, float dt, boolean emit, float r) {
+        if (emit) {
+            c.sparkAcc += dt * 55f;
+            while (c.sparkAcc >= 1f && c.sparks.size() < 40) {
+                c.sparkAcc -= 1f;
+                Spark sp = new Spark();
+                Vector3f o = randomUnit();
+                sp.x = c.wx + o.x * r * 0.7;
+                sp.y = c.wy + o.y * r * 0.7;
+                sp.z = c.wz + o.z * r * 0.7;
+                Vector3f vv = randomUnit();
+                sp.vx = vv.x * 0.35f;
+                sp.vy = vv.y * 0.35f + 0.1f;
+                sp.vz = vv.z * 0.35f;
+                sp.life = 0.25f + RNG.nextFloat() * 0.3f;
+                c.sparks.add(sp);
+            }
+            if (c.sparkAcc > 2f) c.sparkAcc = 0f;
+        }
+        for (int i = c.sparks.size() - 1; i >= 0; i--) {
+            Spark sp = c.sparks.get(i);
+            sp.age += dt;
+            if (sp.age >= sp.life) {
+                c.sparks.remove(i);
+                continue;
+            }
+            sp.x += sp.vx * dt;
+            sp.y += sp.vy * dt;
+            sp.z += sp.vz * dt;
+            sp.vy += 0.5f * dt;     // żar lekko unosi się w górę
+        }
+    }
+
+    // ---------------- siatka "skały" (icosfera z nierównościami) ----------------
+
+    private static final int NV;
+    private static final float[] BV;      // wierzchołki jednostkowe x,y,z
+    private static final int[] BF;        // trójkąty (3 indeksy)
+
+    static {
+        float t = (1f + (float) Math.sqrt(5.0)) / 2f;
+        float[][] v0 = {{-1, t, 0}, {1, t, 0}, {-1, -t, 0}, {1, -t, 0}, {0, -1, t}, {0, 1, t},
+                {0, -1, -t}, {0, 1, -t}, {t, 0, -1}, {t, 0, 1}, {-t, 0, -1}, {-t, 0, 1}};
+        int[][] f0 = {{0, 11, 5}, {0, 5, 1}, {0, 1, 7}, {0, 7, 10}, {0, 10, 11}, {1, 5, 9}, {5, 11, 4}, {11, 10, 2},
+                {10, 7, 6}, {7, 1, 8}, {3, 9, 4}, {3, 4, 2}, {3, 2, 6}, {3, 6, 8}, {3, 8, 9}, {4, 9, 5},
+                {2, 4, 11}, {6, 2, 10}, {8, 6, 7}, {9, 8, 1}};
+        List<float[]> verts = new ArrayList<>();
+        for (float[] v : v0) verts.add(norm3(v[0], v[1], v[2]));
+        List<int[]> faces = new ArrayList<>();
+        Map<Long, Integer> mid = new HashMap<>();
+        for (int[] f : f0) {
+            int a = mid(verts, mid, f[0], f[1]), b = mid(verts, mid, f[1], f[2]), c = mid(verts, mid, f[2], f[0]);
+            faces.add(new int[]{f[0], a, c});
+            faces.add(new int[]{f[1], b, a});
+            faces.add(new int[]{f[2], c, b});
+            faces.add(new int[]{a, b, c});
+        }
+        NV = verts.size();
+        BV = new float[NV * 3];
+        for (int i = 0; i < NV; i++) {
+            BV[i * 3] = verts.get(i)[0];
+            BV[i * 3 + 1] = verts.get(i)[1];
+            BV[i * 3 + 2] = verts.get(i)[2];
+        }
+        BF = new int[faces.size() * 3];
+        for (int i = 0; i < faces.size(); i++) {
+            BF[i * 3] = faces.get(i)[0];
+            BF[i * 3 + 1] = faces.get(i)[1];
+            BF[i * 3 + 2] = faces.get(i)[2];
+        }
+    }
+
+    private static float[] norm3(float x, float y, float z) {
+        float l = (float) Math.sqrt(x * x + y * y + z * z);
+        return new float[]{x / l, y / l, z / l};
+    }
+
+    private static int mid(List<float[]> verts, Map<Long, Integer> cache, int a, int b) {
+        long key = ((long) Math.min(a, b) << 32) | Math.max(a, b);
+        Integer ex = cache.get(key);
+        if (ex != null) return ex;
+        float[] p = verts.get(a), q = verts.get(b);
+        verts.add(norm3(p[0] + q[0], p[1] + q[1], p[2] + q[2]));
+        cache.put(key, verts.size() - 1);
+        return verts.size() - 1;
+    }
+
+    private static float[] makeNoise() {
+        float[] n = new float[NV];
+        for (int i = 0; i < NV; i++) n[i] = 0.84f + RNG.nextFloat() * 0.3f;
+        return n;
+    }
+
     // ---------------- render ----------------
+
+    private static final int MAXP = 96;
+    private static final float[] PX = new float[MAXP], PY = new float[MAXP], PZ = new float[MAXP], PF = new float[MAXP];
+    private static final float[] DX = new float[MAXP], DY = new float[MAXP], DZ = new float[MAXP];
+    private static final float[] CX = new float[MAXP], CY = new float[MAXP], CZ = new float[MAXP];
+    private static final float[] WX = new float[MAXP], WY = new float[MAXP], WZ = new float[MAXP];
+    private static final int[] CC = new int[MAXP];
+    private static final float[] RVX = new float[256], RVY = new float[256], RVZ = new float[256];
+    private static final Vector3f CAM_R = new Vector3f(), CAM_U = new Vector3f();
+    private static final float LX = 0.35f, LY = 0.85f, LZ = 0.40f;   // kierunek "światła" do cieniowania skały
 
     private static void draw(MatrixStack ms, VertexConsumerProvider vcp, MinecraftClient mc, ModConfig k,
                              float clock, float trailTime) {
@@ -335,81 +452,255 @@ public final class CubeFx {
         VertexConsumer vc = vcp.getBuffer(RenderLayers.debugQuads());
         Matrix4f m = ms.peek().getPositionMatrix();
 
-        int base = k.cubesColor;
-        float baseA = (base >>> 24) / 255f;
-        int br = (base >> 16) & 0xFF, bg = (base >> 8) & 0xFF, bb = base & 0xFF;
-        // jasna "głowa" przy kostce: kolor rozjaśniony w stronę bieli
-        int hr = br + (255 - br) * 55 / 100, hg = bg + (255 - bg) * 55 / 100, hb = bb + (255 - bb) * 55 / 100;
+        int base = k.cubesColor & 0xFFFFFF;
+        float baseA = (k.cubesColor >>> 24) / 255f;
+        int light = mix(base, 0xFFFFFF, 0.55f);          // "rozgrzana" jasna część przy kostce
         float s0 = Math.max(0.01f, k.cubesSize * 0.01f);
+        float rock = s0 * 1.15f;
 
-        Vector3f right = new Vector3f(1, 0, 0).rotate(camera.getRotation());
-        Vector3f up = new Vector3f(0, 1, 0).rotate(camera.getRotation());
+        CAM_R.set(1, 0, 0).rotate(camera.getRotation());
+        CAM_U.set(0, 1, 0).rotate(camera.getRotation());
 
+        int idx = 0;
         for (Cube c : cubes) {
-            // od najstarszej próbki do głowy
-            for (Sample s : c.trail) {
-                float f = Math.min(1f, Math.max(0f, (clock - s.t) / trailTime));    // 0 = świeża, 1 = zaraz zniknie
-                emit(vc, m, k.cubes3D, cam, s.x, s.y, s.z, s0 * (1f - 0.6f * f), c, s.spin, f,
-                        br, bg, bb, hr, hg, hb, baseA, right, up);
+            idx++;
+            float flick = 0.93f + 0.07f * (float) Math.sin(clock * 27f + idx * 2.1f);
+
+            // punkty szlaku (od najstarszego do głowy), względem kamery
+            int n = 0;
+            for (Sample sm : c.trail) {
+                if (n >= MAXP - 1) break;
+                PX[n] = (float) (sm.x - cam.x);
+                PY[n] = (float) (sm.y - cam.y);
+                PZ[n] = (float) (sm.z - cam.z);
+                PF[n] = Math.min(1f, Math.max(0f, (clock - sm.t) / trailTime));
+                n++;
             }
-            emit(vc, m, k.cubes3D, cam, c.wx, c.wy, c.wz, s0, c, c.spin, 0f,
-                    br, bg, bb, hr, hg, hb, baseA, right, up);
+            float hx = (float) (c.wx - cam.x), hy = (float) (c.wy - cam.y), hz = (float) (c.wz - cam.z);
+            PX[n] = hx;
+            PY[n] = hy;
+            PZ[n] = hz;
+            PF[n] = 0f;
+            n++;
+
+            if (n >= 2) {
+                // kierunki ruchu w punktach szlaku
+                float lx = CAM_R.x, ly = CAM_R.y, lz = CAM_R.z;
+                for (int i = 0; i < n; i++) {
+                    int a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1);
+                    float dx = PX[b] - PX[a], dy = PY[b] - PY[a], dz = PZ[b] - PZ[a];
+                    float l = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+                    if (l > 1e-5f) {
+                        lx = dx / l;
+                        ly = dy / l;
+                        lz = dz / l;
+                    }
+                    DX[i] = lx;
+                    DY[i] = ly;
+                    DZ[i] = lz;
+                }
+                // 1) szeroka, delikatna poświata wokół całego szlaku
+                strip(vc, m, n, clock, rock * 1.7f, 1.2f, 0.28f, 1.3f, 0f, -1, 0f, light, base, baseA);
+                if (k.cubes3D) {
+                    // 2) cienkie pasma, które na początku okrążają kostkę, a za nią zbiegają się w jeden szlak
+                    for (int sIdx = 0; sIdx < 3; sIdx++) {
+                        strip(vc, m, n, clock, rock * 0.2f, 0.7f, 0.6f, 1.1f, rock * 1.5f, sIdx,
+                                sIdx * 2.0944f, light, base, baseA);
+                    }
+                }
+                // 3) jasny rdzeń szlaku
+                strip(vc, m, n, clock, rock * 0.55f, 0.9f, 0.9f, 1.1f, 0f, -1, 0f, light, base, baseA);
+            }
+
+            // iskry
+            if (k.cubes3D && k.cubesSparks) {
+                for (Spark sp : c.sparks) {
+                    float t = sp.age / sp.life;
+                    float sz = rock * 0.3f * (1f - t) + 0.002f;
+                    int col = argb(baseA * (1f - t), mix(light, base, t));
+                    float x = (float) (sp.x - cam.x), y = (float) (sp.y - cam.y), z = (float) (sp.z - cam.z);
+                    float rx = CAM_R.x * sz, ry = CAM_R.y * sz, rz = CAM_R.z * sz;
+                    float ux = CAM_U.x * sz, uy = CAM_U.y * sz, uz = CAM_U.z * sz;
+                    quad(vc, m, col, col, col, col,
+                            x - rx - ux, y - ry - uy, z - rz - uz, x + rx - ux, y + ry - uy, z + rz - uz,
+                            x + rx + ux, y + ry + uy, z + rz + uz, x - rx + ux, y - ry + uy, z - rz + uz);
+                }
+            }
+
+            // głowa
+            if (k.cubes3D) {
+                rock(vc, m, c, hx, hy, hz, rock, mix(base, 0xFFFFFF, 0.35f), baseA, flick);
+            } else {
+                disc(vc, m, hx, hy, hz, rock * 1.2f, argb(baseA, light), argb(baseA * 0.9f, base));
+            }
+            // poświata za głową (lekko dalej od kamery, żeby nie przecinała skały)
+            float hl = (float) Math.sqrt(hx * hx + hy * hy + hz * hz);
+            if (hl > 1e-4f) {
+                float sh = rock * 1.2f / hl;
+                float gx = hx + hx * sh, gy = hy + hy * sh, gz = hz + hz * sh;
+                disc(vc, m, gx, gy, gz, rock * 2.6f * flick, argb(baseA * 0.35f, light), argb(0f, base));
+                disc(vc, m, gx, gy, gz, rock * 1.7f * flick, argb(baseA * 0.35f, light), argb(0f, base));
+            }
         }
     }
 
-    private static void emit(VertexConsumer vc, Matrix4f m, boolean three, Vec3d cam,
-                             double wx, double wy, double wz, float s, Cube c, float spin, float f,
-                             int br, int bg, int bb, int hr, int hg, int hb, float baseA,
-                             Vector3f right, Vector3f up) {
-        float a = baseA * (float) Math.pow(1f - f, 1.3);
-        if (a <= 0.01f) return;
-        int r = (int) (hr + (br - hr) * f), g = (int) (hg + (bg - hg) * f), b = (int) (hb + (bb - hb) * f);
-        int col = ((int) (a * 255f) << 24) | (r << 16) | (g << 8) | b;
-        float x = (float) (wx - cam.x), y = (float) (wy - cam.y), z = (float) (wz - cam.z);
+    // ---- kolory ----
 
-        if (!three) {
-            // płaski kwadrat zwrócony do kamery, obracany w jej płaszczyźnie
-            float cs = (float) Math.cos(spin), sn = (float) Math.sin(spin);
-            float ux = (right.x * cs + up.x * sn) * s, uy = (right.y * cs + up.y * sn) * s, uz = (right.z * cs + up.z * sn) * s;
-            float vx = (-right.x * sn + up.x * cs) * s, vy = (-right.y * sn + up.y * cs) * s, vz = (-right.z * sn + up.z * cs) * s;
-            quad(vc, m, col, x - ux - vx, y - uy - vy, z - uz - vz, x + ux - vx, y + uy - vy, z + uz - vz,
-                    x + ux + vx, y + uy + vy, z + uz + vz, x - ux + vx, y - uy + vy, z - uz + vz);
-            return;
+    private static int mix(int c0, int c1, float t) {
+        int r = (int) (((c0 >> 16) & 0xFF) * (1f - t) + ((c1 >> 16) & 0xFF) * t);
+        int g = (int) (((c0 >> 8) & 0xFF) * (1f - t) + ((c1 >> 8) & 0xFF) * t);
+        int b = (int) ((c0 & 0xFF) * (1f - t) + (c1 & 0xFF) * t);
+        return (r << 16) | (g << 8) | b;
+    }
+
+    private static int argb(float a, int rgb) {
+        int ai = (int) (Math.max(0f, Math.min(1f, a)) * 255f);
+        return (ai << 24) | (rgb & 0xFFFFFF);
+    }
+
+    /** Jasny przy kostce, potem kolor bazowy, na końcu ciemniejszy żar. */
+    private static int tint(int light, int base, float f) {
+        int dark = (((base >> 16) & 0xFF) / 2 << 16) | (((base >> 8) & 0xFF) / 2 << 8) | ((base & 0xFF) / 2);
+        return f < 0.5f ? mix(light, base, f * 2f) : mix(base, dark, (f - 0.5f) * 2f);
+    }
+
+    private static float smooth(float t) {
+        return t * t * (3f - 2f * t);
+    }
+
+    // ---- wstęga szlaku (zawsze zwrócona do kamery, ciągła, bez przerw, zwężająca się) ----
+
+    private static void strip(VertexConsumer v, Matrix4f m, int n, float clock,
+                              float w0, float wPow, float aMul, float aPow, float radius0, int strand, float phase,
+                              int light, int base, float baseA) {
+        for (int i = 0; i < n; i++) {
+            float f = PF[i];
+            float inv = Math.max(0f, 1f - f);
+            float w = w0 * (float) Math.pow(inv, wPow);
+            float a = baseA * aMul * (float) Math.pow(inv, aPow);
+            float cx = PX[i], cy = PY[i], cz = PZ[i];
+            float dx = DX[i], dy = DY[i], dz = DZ[i];
+            if (strand >= 0) {
+                float rr = radius0 * (1f - smooth(Math.min(1f, f / 0.85f)));   // do ~85% długości zbiega się do osi
+                float ang = phase + f * 4f + clock * 7f;
+                float rx = 0f, ry = 1f, rz = 0f;
+                if (Math.abs(dy) > 0.95f) {
+                    rx = 1f;
+                    ry = 0f;
+                }
+                float e1x = dy * rz - dz * ry, e1y = dz * rx - dx * rz, e1z = dx * ry - dy * rx;
+                float e1l = (float) Math.sqrt(e1x * e1x + e1y * e1y + e1z * e1z);
+                if (e1l > 1e-5f) {
+                    e1x /= e1l;
+                    e1y /= e1l;
+                    e1z /= e1l;
+                }
+                float e2x = dy * e1z - dz * e1y, e2y = dz * e1x - dx * e1z, e2z = dx * e1y - dy * e1x;
+                float cs = (float) Math.cos(ang) * rr, sn = (float) Math.sin(ang) * rr;
+                cx += e1x * cs + e2x * sn;
+                cy += e1y * cs + e2y * sn;
+                cz += e1z * cs + e2z * sn;
+            }
+            // wektor szerokości: prostopadły do kierunku ruchu i do kierunku patrzenia
+            float vx = PX[i], vy = PY[i], vz = PZ[i];
+            float wx = dy * vz - dz * vy, wy = dz * vx - dx * vz, wz = dx * vy - dy * vx;
+            float wl = (float) Math.sqrt(wx * wx + wy * wy + wz * wz);
+            if (wl > 1e-5f) {
+                wx /= wl;
+                wy /= wl;
+                wz /= wl;
+            } else {
+                wx = CAM_R.x;
+                wy = CAM_R.y;
+                wz = CAM_R.z;
+            }
+            CX[i] = cx;
+            CY[i] = cy;
+            CZ[i] = cz;
+            WX[i] = wx * w;
+            WY[i] = wy * w;
+            WZ[i] = wz * w;
+            CC[i] = argb(a, tint(light, base, f));
         }
+        for (int i = 0; i < n - 1; i++) {
+            int j = i + 1;
+            if ((CC[i] >>> 24) == 0 && (CC[j] >>> 24) == 0) continue;
+            quad(v, m, CC[i], CC[i], CC[j], CC[j],
+                    CX[i] - WX[i], CY[i] - WY[i], CZ[i] - WZ[i],
+                    CX[i] + WX[i], CY[i] + WY[i], CZ[i] + WZ[i],
+                    CX[j] + WX[j], CY[j] + WY[j], CZ[j] + WZ[j],
+                    CX[j] - WX[j], CY[j] - WY[j], CZ[j] - WZ[j]);
+        }
+    }
 
-        // sześcian obrócony wokół osi kostki (wzór Rodriguesa)
-        float cs = (float) Math.cos(spin), sn = (float) Math.sin(spin);
+    // ---- głowa: nierówna, kulista "skała" z cieniowaniem ----
+
+    private static void rock(VertexConsumer v, Matrix4f m, Cube c, float x, float y, float z, float r,
+                             int rgb, float alpha, float flick) {
+        float cs = (float) Math.cos(c.spin), sn = (float) Math.sin(c.spin);
         float kx = c.spinAxis.x, ky = c.spinAxis.y, kz = c.spinAxis.z;
-        float[] px = CORNER_X, py = CORNER_Y, pz = CORNER_Z;
-        for (int i = 0; i < 8; i++) {
-            float vx = ((i & 1) != 0 ? s : -s), vy = ((i & 2) != 0 ? s : -s), vz = ((i & 4) != 0 ? s : -s);
+        for (int i = 0; i < NV; i++) {
+            float rad = r * c.noise[i];
+            float vx = BV[i * 3] * rad, vy = BV[i * 3 + 1] * rad, vz = BV[i * 3 + 2] * rad;
             float dot = kx * vx + ky * vy + kz * vz;
             float cx = ky * vz - kz * vy, cy = kz * vx - kx * vz, cz = kx * vy - ky * vx;
-            px[i] = x + vx * cs + cx * sn + kx * dot * (1 - cs);
-            py[i] = y + vy * cs + cy * sn + ky * dot * (1 - cs);
-            pz[i] = z + vz * cs + cz * sn + kz * dot * (1 - cs);
+            RVX[i] = vx * cs + cx * sn + kx * dot * (1 - cs);
+            RVY[i] = vy * cs + cy * sn + ky * dot * (1 - cs);
+            RVZ[i] = vz * cs + cz * sn + kz * dot * (1 - cs);
         }
-        for (int[] q : FACES) {
-            quad(vc, m, col, px[q[0]], py[q[0]], pz[q[0]], px[q[1]], py[q[1]], pz[q[1]],
-                    px[q[2]], py[q[2]], pz[q[2]], px[q[3]], py[q[3]], pz[q[3]]);
+        int rr = (rgb >> 16) & 0xFF, gg = (rgb >> 8) & 0xFF, bb = rgb & 0xFF;
+        for (int f = 0; f < BF.length; f += 3) {
+            int a = BF[f], b = BF[f + 1], d = BF[f + 2];
+            float e1x = RVX[b] - RVX[a], e1y = RVY[b] - RVY[a], e1z = RVZ[b] - RVZ[a];
+            float e2x = RVX[d] - RVX[a], e2y = RVY[d] - RVY[a], e2z = RVZ[d] - RVZ[a];
+            float nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
+            float gx = RVX[a] + RVX[b] + RVX[d], gy = RVY[a] + RVY[b] + RVY[d], gz = RVZ[a] + RVZ[b] + RVZ[d];
+            if (nx * gx + ny * gy + nz * gz < 0f) {
+                nx = -nx;
+                ny = -ny;
+                nz = -nz;
+            }
+            float nl = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
+            float lit = nl > 1e-8f ? Math.max(0f, (nx * LX + ny * LY + nz * LZ) / nl) : 0f;
+            float shade = (0.5f + 0.5f * lit) * flick;
+            int col = argb(alpha, (Math.min(255, (int) (rr * shade)) << 16)
+                    | (Math.min(255, (int) (gg * shade)) << 8) | Math.min(255, (int) (bb * shade)));
+            quad(v, m, col, col, col, col,
+                    x + RVX[a], y + RVY[a], z + RVZ[a], x + RVX[b], y + RVY[b], z + RVZ[b],
+                    x + RVX[d], y + RVY[d], z + RVZ[d], x + RVX[d], y + RVY[d], z + RVZ[d]);
         }
     }
 
-    private static final float[] CORNER_X = new float[8], CORNER_Y = new float[8], CORNER_Z = new float[8];
-    private static final int[][] FACES = {
-            {0, 1, 3, 2}, {4, 6, 7, 5}, {0, 2, 6, 4}, {1, 5, 7, 3}, {0, 4, 5, 1}, {2, 3, 7, 6}};
+    /** Koło zwrócone do kamery: środek i brzeg mogą mieć różny kolor/alfę (miękka poświata). */
+    private static void disc(VertexConsumer v, Matrix4f m, float x, float y, float z, float r, int centerCol, int rimCol) {
+        float[] px = new float[13], py = new float[13], pz = new float[13];
+        for (int i = 0; i < 12; i++) {
+            float a = i * 0.5236f;
+            float cs = (float) Math.cos(a) * r, sn = (float) Math.sin(a) * r;
+            px[i] = x + CAM_R.x * cs + CAM_U.x * sn;
+            py[i] = y + CAM_R.y * cs + CAM_U.y * sn;
+            pz[i] = z + CAM_R.z * cs + CAM_U.z * sn;
+        }
+        px[12] = px[0];
+        py[12] = py[0];
+        pz[12] = pz[0];
+        for (int i = 0; i < 12; i += 2) {
+            quad(v, m, centerCol, rimCol, rimCol, rimCol,
+                    x, y, z, px[i], py[i], pz[i], px[i + 1], py[i + 1], pz[i + 1], px[i + 2], py[i + 2], pz[i + 2]);
+        }
+    }
 
-    /** Quad rysowany z obu stron (bez tego znika przy włączonym culling). */
-    private static void quad(VertexConsumer v, Matrix4f m, int c,
+    /** Quad rysowany z obu stron (bez tego znika przy włączonym culling); każdy wierzchołek ma własny kolor. */
+    private static void quad(VertexConsumer v, Matrix4f m, int ca, int cb, int cc, int cd,
                              float ax, float ay, float az, float bx, float by, float bz,
                              float cx, float cy, float cz, float dx, float dy, float dz) {
-        v.vertex(m, ax, ay, az).color(c);
-        v.vertex(m, bx, by, bz).color(c);
-        v.vertex(m, cx, cy, cz).color(c);
-        v.vertex(m, dx, dy, dz).color(c);
-        v.vertex(m, dx, dy, dz).color(c);
-        v.vertex(m, cx, cy, cz).color(c);
-        v.vertex(m, bx, by, bz).color(c);
-        v.vertex(m, ax, ay, az).color(c);
+        v.vertex(m, ax, ay, az).color(ca);
+        v.vertex(m, bx, by, bz).color(cb);
+        v.vertex(m, cx, cy, cz).color(cc);
+        v.vertex(m, dx, dy, dz).color(cd);
+        v.vertex(m, dx, dy, dz).color(cd);
+        v.vertex(m, cx, cy, cz).color(cc);
+        v.vertex(m, bx, by, bz).color(cb);
+        v.vertex(m, ax, ay, az).color(ca);
     }
 }
