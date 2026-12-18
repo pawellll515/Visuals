@@ -90,6 +90,13 @@ jobs:
                      net.minecraft.client.render.state.WorldRenderState; do
               javap -p -classpath "$MC" "$c" > "$OUT/$c.txt" 2>&1
             done
+            # etap 3 (kopia ciala zabitego gracza): sygnatury i bajtkod klas od renderowania graczy i modeli
+            for c in $(grep -E '^net\.minecraft\.client\.render\.entity\.(EntityRender[A-Za-z]*|PlayerEntityRenderer|AbstractPlayer[A-Za-z]*|LivingEntityRenderer|state\.(Player|Entity|Armed|Biped|Living)[A-Za-z]*)$|^net\.minecraft\.client\.model\.(Biped|Player|Entity|ModelPart|Model|ModelData|ModelTransform|ModelPartData)[A-Za-z$]*$|^net\.minecraft\.client\.network\.(AbstractClientPlayerEntity|ClientPlayerEntity|OtherClientPlayerEntity|PlayerListEntry)$|^net\.minecraft\.client\.world\.ClientWorld$|^net\.minecraft\.entity\.player\.SkinTextures$' "$OUT/class-list.txt"); do
+              javap -p -classpath "$MC" "$c" > "$OUT/stage3.$c.txt" 2>&1
+            done
+            for c in $(grep -E '^net\.minecraft\.client\.render\.entity\.(EntityRender[A-Za-z]*|PlayerEntityRenderer)$' "$OUT/class-list.txt"); do
+              javap -p -c -classpath "$MC" "$c" > "$OUT/stage3.$c.bytecode.txt" 2>&1
+            done
             for c in $(grep -E '^net\.minecraft\.client\.render\.(command|state)\.' "$OUT/class-list.txt"); do
               javap -p -classpath "$MC" "$c" >> "$OUT/command-and-state-classes.txt" 2>&1
             done
