@@ -8,6 +8,7 @@ import net.minecraft.client.render.RenderLayers;
 import net.minecraft.client.render.VertexConsumer;
 import net.minecraft.client.render.VertexConsumerProvider;
 import net.minecraft.client.util.math.MatrixStack;
+import net.minecraft.util.math.RotationAxis;
 import net.minecraft.util.math.Vec3d;
 import org.joml.Matrix4f;
 import org.joml.Vector3f;
@@ -35,11 +36,12 @@ public final class KillCrystals {
     private static final int[] FIRE_ORDER = {2, 0, 4, 1, 5, 3};
     private static final float[] FIRE_DUR = {0.75f, 0.5f, 0.75f, 0.75f, 0.75f, 0.75f};
     private static final float LASER_TIME = 4.25f;    // suma czasów strzelania
+    private static final float LASER_FADE = 0.4f;    // jak długo laser gaśnie po końcu swojego slotu
     private static final float HOLD_AFTER = 1.0f;     // po laserach kryształy jeszcze chwilę wiszą
     private static final float DEPART = 1.2f;         // odlot z przyspieszeniem
 
     private static final float T_LASER_START = (N - 1) * STAGGER + ARRIVE + LASER_DELAY;   // wszystkie już wiszą
-    private static final float T_LASER_END = T_LASER_START + LASER_TIME;
+    private static final float T_LASER_END = T_LASER_START + LASER_TIME + LASER_FADE;
     private static final float[] FIRE_OFF = new float[N];      // początek strzału kryształu i (względem T_LASER_START)
     private static final float[] FIRE_LEN = new float[N];
 
@@ -117,7 +119,47 @@ public final class KillCrystals {
         active = true;
     }
 
+    // ---------------- ciało zabitego (wołane z mixina renderera gracza) ----------------
+
+    private static final float LIFT = 0.5f;           // o ile unosi się ciało
+    private static boolean bodyPushed;
+
+    /**
+     * Unosi umierającego gracza o 0.5 bloku i nadaje mu luźną pozycję "bez grawitacji". Zwraca true, gdy to ten gracz
+     * (wtedy mixin zeruje też przechył śmierci). Po rysowaniu trzeba wywołać endBody.
+     */
+    public static boolean applyBody(float deathTime, double x, double y, double z, MatrixStack ms) {
+        bodyPushed = false;
+        if (!active || deathTime <= 0f) return false;
+        double dx = x - ox, dz = z - oz, dy = y - oy;
+        if (dx * dx + dz * dz > 9.0 || Math.abs(dy) > 2.0) return false;     // to nie ten gracz
+        float t = (System.nanoTime() - startNs) / 1.0e9f;
+        float u = smooth(t / 0.5f);                                          // płynne wznoszenie
+        float bob = 0.04f * (float) Math.sin(t * 1.8f) * u;
+        ms.push();
+        bodyPushed = true;
+        ms.translate(0.0, LIFT * u + bob, 0.0);
+        // luźne, lekko odchylone ciało obracane wokół środka tułowia
+        ms.translate(0.0, 0.9, 0.0);
+        ms.multiply(RotationAxis.POSITIVE_X.rotationDegrees(u * (12f + 4f * (float) Math.sin(t * 0.9f))));
+        ms.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(u * 5f * (float) Math.sin(t * 0.7f + 1f)));
+        ms.translate(0.0, -0.9, 0.0);
+        return true;
+    }
+
+    public static void endBody(MatrixStack ms) {
+        if (bodyPushed) {
+            bodyPushed = false;
+            ms.pop();
+        }
+    }
+
     // ---------------- ruch ----------------
+
+    private static float smooth(float u) {
+        u = clamp01(u);
+        return u * u * (3f - 2f * u);
+    }
 
     private static float clamp01(float v) {
         return Math.max(0f, Math.min(1f, v));
@@ -187,8 +229,10 @@ public final class KillCrystals {
         for (int i = 0; i < N; i++) {
             if (!VIS[i]) continue;
             float s0 = T_LASER_START + FIRE_OFF[i], s1 = s0 + FIRE_LEN[i];
-            if (t < s0 || t > s1) continue;
-            float a = clamp01((t - s0) / 0.08f) * clamp01((s1 - t) / 0.12f);
+            if (t < s0 || t > s1 + LASER_FADE) continue;
+            float fin = clamp01((t - s0) / 0.12f);
+            float fout = 1f - clamp01((t - s1) / LASER_FADE);
+            float a = smooth(fin) * smooth(fout);
             if (a <= 0.01f) continue;
             // punkt trafienia przesuwa się wzdłuż ciała
             float frac = 0.5f + 0.5f * (float) Math.sin(t * 9f + PH[i] * 3f);
@@ -198,8 +242,9 @@ public final class KillCrystals {
             float ax = (float) (CX[i] - cam.x), ay = (float) (CY[i] - 0.46 - cam.y), az = (float) (CZ[i] - cam.z);
             float ex = (float) (bx - cam.x), ey = (float) (by - cam.y), ez = (float) (bz - cam.z);
             float pulse = 0.85f + 0.15f * (float) Math.sin(t * 40f + PH[i]);
-            beam(vc, m, ax, ay, az, ex, ey, ez, 0.12f * pulse, argb(0.30f * a, COLORS[i]), 1f);
-            beam(vc, m, ax, ay, az, ex, ey, ez, 0.035f * pulse, argb(0.95f * a, mix(COLORS[i], 0xFFFFFF, 0.8f)), 0.999f);
+            float wk = 0.45f + 0.55f * a;      // wiązka przy gaśnięciu też się zwęża
+            beam(vc, m, ax, ay, az, ex, ey, ez, 0.12f * pulse * wk, argb(0.30f * a, COLORS[i]), 1f);
+            beam(vc, m, ax, ay, az, ex, ey, ez, 0.035f * pulse * wk, argb(0.95f * a, mix(COLORS[i], 0xFFFFFF, 0.8f)), 0.999f);
             // iskra w miejscu trafienia
             float h = 0.12f * pulse;
             billboard(vc, m, ex, ey, ez, h * 2f, argb(0.25f * a, COLORS[i]), right, up);
