@@ -10,6 +10,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 import pl.pvphud.hud.HitColor;
+import pl.pvphud.render.KillCrystals;
 
 /** Zapamiętuje, czy aktualnie rysowany byt jest ranny (zbroja jest zgłaszana do kolejki synchronicznie w render). */
 @Mixin(LivingEntityRenderer.class)
@@ -25,11 +26,16 @@ public abstract class LivingEntityRendererMixin {
     private void pvphud$begin(LivingEntityRenderState state, MatrixStack matrices,
                               OrderedRenderCommandQueue queue, CameraRenderState camera, CallbackInfo ci) {
         HitColor.beginEntity(state.hurt);
+        // zabity przez nas gracz: unosi się bez przechyłu śmierci (efekt kryształów)
+        if (KillCrystals.applyBody(state.deathTime, state.x, state.y, state.z, matrices)) {
+            state.deathTime = 0f;
+        }
     }
 
     @Inject(method = RENDER, at = @At("RETURN"), require = 0)
     private void pvphud$end(LivingEntityRenderState state, MatrixStack matrices,
                             OrderedRenderCommandQueue queue, CameraRenderState camera, CallbackInfo ci) {
         HitColor.endEntity();
+        KillCrystals.endBody(matrices);
     }
 }
