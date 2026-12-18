@@ -139,10 +139,10 @@ public final class KillCrystals {
         ms.push();
         bodyPushed = true;
         ms.translate(0.0, LIFT * u + bob, 0.0);
-        // luźne, lekko odchylone ciało obracane wokół środka tułowia
+        // ciało zostaje w pionie; tylko ledwo zauważalne kołysanie wokół środka tułowia
         ms.translate(0.0, 0.9, 0.0);
-        ms.multiply(RotationAxis.POSITIVE_X.rotationDegrees(u * (12f + 4f * (float) Math.sin(t * 0.9f))));
-        ms.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(u * 5f * (float) Math.sin(t * 0.7f + 1f)));
+        ms.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(u * 1.5f * (float) Math.sin(t * 0.7f + 1f)));
+        ms.multiply(RotationAxis.POSITIVE_X.rotationDegrees(u * 1.5f * (float) Math.sin(t * 0.9f)));
         ms.translate(0.0, -0.9, 0.0);
         return true;
     }
