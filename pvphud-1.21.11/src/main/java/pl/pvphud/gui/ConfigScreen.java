@@ -775,6 +775,7 @@ public class ConfigScreen extends Screen {
         cubeRows.add(slider("Prędkość", 0.2, 4, 0.1, "%.1fx", () -> ModConfig.I.cubesSpeed, v -> ModConfig.I.cubesSpeed = (float) v));
         cubeRows.add(slider("Długość szlaku", 0.1, 1, 0.05, "%.2f s", () -> ModConfig.I.cubesTrail, v -> ModConfig.I.cubesTrail = (float) v));
         cubeRows.add(toggle("Kostki 3D (wyłącz = płaskie, lżejsze)", () -> ModConfig.I.cubes3D, v -> ModConfig.I.cubes3D = v));
+        cubeRows.add(toggle("Iskry i poświata", () -> ModConfig.I.cubesSparks, v -> ModConfig.I.cubesSparks = v));
         cubeRows.add(new Info("Kostki są widoczne tylko, gdy patrzysz na gracza, którego możesz uderzyć."));
         cats.add(new Cat("Kostki", "Kostki ze szlakiem wokół celu", cubeRows, null));
 
