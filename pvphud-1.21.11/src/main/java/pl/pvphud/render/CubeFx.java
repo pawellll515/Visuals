@@ -19,24 +19,31 @@ import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.List;
-import java.util.HashMap;
-import java.util.Map;
 import java.util.Random;
 
 /**
- * Kostki krążące wokół gracza, na którego patrzysz (i którego możesz uderzyć). Każda zostawia krótki szlak,
- * który blednie. Kostki nigdy nie odlatują dalej niż 0.5 bloku od hitboxu celu.
+ * "Meteoryty" krążące wokół gracza, na którego patrzysz (i którego możesz uderzyć).
  *
- * Orbita: każda kostka ma własną powłokę (stała odległość od hitboxu, inna dla każdej), więc tory się nie przecinają
- * i kostki nie wchodzą w swoje szlaki. Losowe latanie: kierunek zmienia się losowo, a kostki odpychają się od siebie
- * i od cudzych szlaków.
+ * Każdy meteoryt to kulista, lekko nierówna skała z rozmytą poświatą. Za nią ciągnie się ciągły szlak (bez przerw,
+ * jedna rura łącząca kolejne punkty toru), który stopniowo się zwęża i blednie:
+ *   - rdzeń (gorący, jasny, zwęża się do zera),
+ *   - otoczka ognia, która opływa skałę i zwęża się za nią,
+ *   - trzy cienkie smugi, które zaczynają się z boków skały, skręcają się wokół rdzenia i łączą się z nim za meteorytem,
+ *   - iskry odrywające się od szlaku.
+ * Środek kostki nigdy nie jest dalej niż 0.5 bloku od hitboxu celu.
+ *
+ * Orbita: każda skała ma własną powłokę (stała odległość od hitboxu, inna dla każdej), więc tory się nie przecinają.
+ * Losowe latanie: kierunek zmienia się losowo, a skały odpychają się od siebie i od cudzych szlaków.
  */
 public final class CubeFx {
     private CubeFx() {}
 
-    private static final float MAX_DIST = 0.5f;       // maks. odległość środka kostki od hitboxu
-    private static final float MIN_DIST = 0.06f;      // min. odległość (kostka nie wchodzi w model)
-    private static final float SAMPLE_DT = 0.025f;    // co ile sekund zapamiętujemy punkt szlaku
+    private static final float MAX_DIST = 0.5f;       // maks. odległość środka od hitboxu
+    private static final float MIN_DIST = 0.06f;      // min. odległość (nie wchodzi w model)
+    private static final float SAMPLE_DT = 0.02f;     // co ile sekund zapamiętujemy punkt szlaku
+    private static final int MAXN = 64;               // maks. liczba pierścieni szlaku
+    private static final int SEG = 10, BANDS = 6;     // siatka kuli
+    private static final int TUBE = 6;                // boków rury szlaku
 
     private static final Random RNG = new Random();
     private static final List<Cube> cubes = new ArrayList<>();
@@ -47,36 +54,34 @@ public final class CubeFx {
 
     private static final class Sample {
         final double x, y, z;
-        final float spin;
         final float t;     // sekundy (czas zegara)
-        Sample(double x, double y, double z, float spin, float t) {
+        Sample(double x, double y, double z, float t) {
             this.x = x;
             this.y = y;
             this.z = z;
-            this.spin = spin;
             this.t = t;
         }
     }
 
-    private static final class Spark {
+    private static final class Ember {
         double x, y, z;
-        float vx, vy, vz, age, life;
+        float vx, vy, vz, life, max, size;
     }
 
     private static final class Cube {
         // wspólne
-        double wx, wy, wz;                       // pozycja w świecie (po ostatniej aktualizacji)
+        double wx, wy, wz;                       // pozycja w świecie
         final ArrayDeque<Sample> trail = new ArrayDeque<>();
         float sampleAcc;
-        final Vector3f spinAxis = randomUnit();
-        float spin = RNG.nextFloat() * 6.2832f;   // w orbicie skała ma stałą orientację, w locie losowym się obraca
-        final float spinSpeed = 2f + RNG.nextFloat() * 3f;
-        final float[] noise = makeNoise();        // nierówności "skały"
-        final List<Spark> sparks = new ArrayList<>();
-        float sparkAcc;
+        final float seed = RNG.nextFloat() * 100f;
+        final float[] jit = new float[(BANDS + 1) * SEG];      // nierówność skały
+        final Vector3f lastT = new Vector3f(1, 0, 0);          // ostatni kierunek ruchu
+        final Vector3f u = new Vector3f(0, 1, 0);              // ramka szlaku (ciągłość między klatkami)
+        final List<Ember> embers = new ArrayList<>();
+        float emberAcc;
 
         // orbita
-        float shell;                             // odległość powłoki od hitboxu
+        float shell;
         double theta;
         float omegaSign;
         float tilt, alpha, alphaRate;
@@ -85,6 +90,10 @@ public final class CubeFx {
         double rx, ry, rz;                       // pozycja względem środka celu
         final Vector3f vel = randomUnit();
         float turnIn;
+
+        Cube() {
+            for (int i = 0; i < jit.length; i++) jit[i] = 0.93f + 0.14f * RNG.nextFloat();
+        }
     }
 
     public static void init() {
@@ -111,7 +120,7 @@ public final class CubeFx {
         }
         PlayerEntity looked = TargetTracker.lookedAt(mc);
         if (looked == null || looked.isSpectator()) {
-            reset();     // kursor zjechał z gracza: kostki i szlak znikają od razu
+            reset();     // kursor zjechał z gracza: wszystko znika od razu
             return;
         }
         MatrixStack ms = ctx.matrices();
@@ -140,6 +149,7 @@ public final class CubeFx {
 
         float speed = Math.max(0.1f, k.cubesSpeed);
         float trailTime = Math.max(0.05f, k.cubesTrail);
+        float R = Math.max(0.01f, k.cubesSize * 0.01f);
 
         for (Cube c : cubes) {
             if (k.cubesMode == 0) stepOrbit(c, dt, speed, hx, hy);
@@ -147,27 +157,26 @@ public final class CubeFx {
             c.wx = cx + c.rx;
             c.wy = cy + c.ry;
             c.wz = cz + c.rz;
-            if (k.cubesMode == 1) c.spin += c.spinSpeed * dt;
         }
-        if (k.cubesMode == 1) separate(dt, speed, hx, hy);
-        float rockR = Math.max(0.01f, k.cubesSize * 0.01f) * 1.15f;
-        for (Cube c : cubes) updateSparks(c, dt, k.cubes3D && k.cubesSparks, rockR);
+        if (k.cubesMode == 1) separate();
 
-        // próbkowanie szlaku i usuwanie starych punktów
+        boolean embers = k.cubesSparks && k.cubes3D;
         for (Cube c : cubes) {
+            // próbkowanie szlaku i usuwanie starych punktów
             c.sampleAcc += dt;
             if (c.sampleAcc >= SAMPLE_DT) {
                 c.sampleAcc = 0f;
-                c.trail.addLast(new Sample(c.wx, c.wy, c.wz, c.spin, clock));
+                c.trail.addLast(new Sample(c.wx, c.wy, c.wz, clock));
             }
             Iterator<Sample> it = c.trail.iterator();
             while (it.hasNext()) {
                 if (clock - it.next().t > trailTime) it.remove();
                 else break;      // próbki są posortowane od najstarszej
             }
+            updateEmbers(c, dt, speed, R, embers);
         }
 
-        draw(ms, vcp, mc, k, clock, trailTime);
+        draw(ms, vcp, mc, k, clock, trailTime, R);
     }
 
     private static void reset() {
@@ -191,7 +200,6 @@ public final class CubeFx {
             c.alphaRate = (RNG.nextBoolean() ? 1f : -1f) * (0.3f + RNG.nextFloat() * 0.5f);
             c.turnIn = 0.2f + RNG.nextFloat() * 0.5f;
             if (mode == 1) {
-                // start: rozrzucone po różnych stronach celu
                 float az = baseAz + i * (6.2832f / count);
                 double ny = (RNG.nextFloat() - 0.5f) * 1.2;
                 double r = Math.sqrt(Math.max(0.0, 1 - ny * ny));
@@ -233,7 +241,10 @@ public final class CubeFx {
         c.rz = TMP[2];
     }
 
-    /** Odległość od hitboxu (z poprawką, gdy punkt jest w środku). Zwraca normalną na zewnątrz w nrm. */
+    private static final double[] NRM = new double[3];
+    private static final double[] QP = new double[3];   // najbliższy punkt na powierzchni hitboxu
+
+    /** Odległość od hitboxu (0, gdy punkt jest w środku). Normalna na zewnątrz w nrm, najbliższy punkt w QP. */
     private static double distToBox(double x, double y, double z, double hx, double hy, double[] nrm) {
         double qx = Math.max(-hx, Math.min(hx, x));
         double qy = Math.max(-hy, Math.min(hy, y));
@@ -265,9 +276,6 @@ public final class CubeFx {
         return 0;
     }
 
-    private static final double[] NRM = new double[3];
-    private static final double[] QP = new double[3];   // najbliższy punkt na powierzchni hitboxu
-
     private static void stepRandom(Cube c, float dt, float speed, double hx, double hy) {
         double d = distToBox(c.rx, c.ry, c.rz, hx, hy, NRM);
         double nx = NRM[0], ny = NRM[1], nz = NRM[2];
@@ -276,7 +284,7 @@ public final class CubeFx {
         if (c.turnIn <= 0f) {
             c.turnIn = 0.35f + RNG.nextFloat() * 0.6f;
             Vector3f t = randomUnit();
-            // kierunek głównie wzdłuż powierzchni celu, żeby kostka krążyła, a nie podskakiwała w miejscu
+            // kierunek głównie wzdłuż powierzchni celu, żeby krążyła, a nie podskakiwała w miejscu
             float dot = (float) (t.x * nx + t.y * ny + t.z * nz);
             t.sub((float) (nx * dot * 0.8), (float) (ny * dot * 0.8), (float) (nz * dot * 0.8)).normalize();
             c.vel.lerp(t, 0.7f).normalize();
@@ -303,7 +311,6 @@ public final class CubeFx {
             c.rx = qx + nx * target;
             c.ry = qy + ny * target;
             c.rz = qz + nz * target;
-            // odbicie prędkości od granicy
             float dot = (float) (c.vel.x * nx + c.vel.y * ny + c.vel.z * nz);
             if ((d > MAX_DIST && dot > 0) || (d < MIN_DIST && dot < 0)) {
                 c.vel.sub((float) (nx * dot * 2), (float) (ny * dot * 2), (float) (nz * dot * 2)).normalize();
@@ -311,8 +318,8 @@ public final class CubeFx {
         }
     }
 
-    /** Losowe latanie: kostki odpychają się od siebie i od cudzych szlaków (nie "gonią się"). */
-    private static void separate(float dt, float speed, double hx, double hy) {
+    /** Losowe latanie: skały odpychają się od siebie i od cudzych szlaków (nie "gonią się"). */
+    private static void separate() {
         float minSep = 0.28f;
         float trailAvoid = 0.16f;
         for (Cube a : cubes) {
@@ -340,360 +347,409 @@ public final class CubeFx {
 
     // ---------------- iskry ----------------
 
-    private static void updateSparks(Cube c, float dt, boolean emit, float r) {
-        if (emit) {
-            c.sparkAcc += dt * 55f;
-            while (c.sparkAcc >= 1f && c.sparks.size() < 40) {
-                c.sparkAcc -= 1f;
-                Spark sp = new Spark();
-                Vector3f o = randomUnit();
-                sp.x = c.wx + o.x * r * 0.7;
-                sp.y = c.wy + o.y * r * 0.7;
-                sp.z = c.wz + o.z * r * 0.7;
-                Vector3f vv = randomUnit();
-                sp.vx = vv.x * 0.35f;
-                sp.vy = vv.y * 0.35f + 0.1f;
-                sp.vz = vv.z * 0.35f;
-                sp.life = 0.25f + RNG.nextFloat() * 0.3f;
-                c.sparks.add(sp);
-            }
-            if (c.sparkAcc > 2f) c.sparkAcc = 0f;
+    private static void updateEmbers(Cube c, float dt, float speed, float R, boolean enabled) {
+        if (!enabled) {
+            if (!c.embers.isEmpty()) c.embers.clear();
+            return;
         }
-        for (int i = c.sparks.size() - 1; i >= 0; i--) {
-            Spark sp = c.sparks.get(i);
-            sp.age += dt;
-            if (sp.age >= sp.life) {
-                c.sparks.remove(i);
+        c.emberAcc += dt * 45f * Math.min(2f, speed);
+        while (c.emberAcc >= 1f) {
+            c.emberAcc -= 1f;
+            if (c.embers.size() >= 28) continue;
+            Ember e = new Ember();
+            float back = RNG.nextFloat() * 0.12f;
+            e.x = c.wx - c.lastT.x * back + (RNG.nextFloat() - 0.5f) * R * 1.2f;
+            e.y = c.wy - c.lastT.y * back + (RNG.nextFloat() - 0.5f) * R * 1.2f;
+            e.z = c.wz - c.lastT.z * back + (RNG.nextFloat() - 0.5f) * R * 1.2f;
+            Vector3f r = randomUnit();
+            float drift = 0.3f * RNG.nextFloat();
+            e.vx = -c.lastT.x * drift + r.x * 0.35f;
+            e.vy = -c.lastT.y * drift + r.y * 0.35f + 0.1f;
+            e.vz = -c.lastT.z * drift + r.z * 0.35f;
+            e.max = e.life = 0.25f + RNG.nextFloat() * 0.35f;
+            e.size = 0.004f + RNG.nextFloat() * 0.007f;
+            c.embers.add(e);
+        }
+        float damp = Math.max(0f, 1f - 2.5f * dt);
+        for (int i = c.embers.size() - 1; i >= 0; i--) {
+            Ember e = c.embers.get(i);
+            e.life -= dt;
+            if (e.life <= 0f) {
+                c.embers.remove(i);
                 continue;
             }
-            sp.x += sp.vx * dt;
-            sp.y += sp.vy * dt;
-            sp.z += sp.vz * dt;
-            sp.vy += 0.5f * dt;     // żar lekko unosi się w górę
+            e.x += e.vx * dt;
+            e.y += e.vy * dt;
+            e.z += e.vz * dt;
+            e.vx *= damp;
+            e.vy *= damp;
+            e.vz *= damp;
         }
-    }
-
-    // ---------------- siatka "skały" (icosfera z nierównościami) ----------------
-
-    private static final int NV;
-    private static final float[] BV;      // wierzchołki jednostkowe x,y,z
-    private static final int[] BF;        // trójkąty (3 indeksy)
-
-    static {
-        float t = (1f + (float) Math.sqrt(5.0)) / 2f;
-        float[][] v0 = {{-1, t, 0}, {1, t, 0}, {-1, -t, 0}, {1, -t, 0}, {0, -1, t}, {0, 1, t},
-                {0, -1, -t}, {0, 1, -t}, {t, 0, -1}, {t, 0, 1}, {-t, 0, -1}, {-t, 0, 1}};
-        int[][] f0 = {{0, 11, 5}, {0, 5, 1}, {0, 1, 7}, {0, 7, 10}, {0, 10, 11}, {1, 5, 9}, {5, 11, 4}, {11, 10, 2},
-                {10, 7, 6}, {7, 1, 8}, {3, 9, 4}, {3, 4, 2}, {3, 2, 6}, {3, 6, 8}, {3, 8, 9}, {4, 9, 5},
-                {2, 4, 11}, {6, 2, 10}, {8, 6, 7}, {9, 8, 1}};
-        List<float[]> verts = new ArrayList<>();
-        for (float[] v : v0) verts.add(norm3(v[0], v[1], v[2]));
-        List<int[]> faces = new ArrayList<>();
-        Map<Long, Integer> mid = new HashMap<>();
-        for (int[] f : f0) {
-            int a = mid(verts, mid, f[0], f[1]), b = mid(verts, mid, f[1], f[2]), c = mid(verts, mid, f[2], f[0]);
-            faces.add(new int[]{f[0], a, c});
-            faces.add(new int[]{f[1], b, a});
-            faces.add(new int[]{f[2], c, b});
-            faces.add(new int[]{a, b, c});
-        }
-        NV = verts.size();
-        BV = new float[NV * 3];
-        for (int i = 0; i < NV; i++) {
-            BV[i * 3] = verts.get(i)[0];
-            BV[i * 3 + 1] = verts.get(i)[1];
-            BV[i * 3 + 2] = verts.get(i)[2];
-        }
-        BF = new int[faces.size() * 3];
-        for (int i = 0; i < faces.size(); i++) {
-            BF[i * 3] = faces.get(i)[0];
-            BF[i * 3 + 1] = faces.get(i)[1];
-            BF[i * 3 + 2] = faces.get(i)[2];
-        }
-    }
-
-    private static float[] norm3(float x, float y, float z) {
-        float l = (float) Math.sqrt(x * x + y * y + z * z);
-        return new float[]{x / l, y / l, z / l};
-    }
-
-    private static int mid(List<float[]> verts, Map<Long, Integer> cache, int a, int b) {
-        long key = ((long) Math.min(a, b) << 32) | Math.max(a, b);
-        Integer ex = cache.get(key);
-        if (ex != null) return ex;
-        float[] p = verts.get(a), q = verts.get(b);
-        verts.add(norm3(p[0] + q[0], p[1] + q[1], p[2] + q[2]));
-        cache.put(key, verts.size() - 1);
-        return verts.size() - 1;
-    }
-
-    private static float[] makeNoise() {
-        float[] n = new float[NV];
-        for (int i = 0; i < NV; i++) n[i] = 0.84f + RNG.nextFloat() * 0.3f;
-        return n;
     }
 
     // ---------------- render ----------------
 
-    private static final int MAXP = 96;
-    private static final float[] PX = new float[MAXP], PY = new float[MAXP], PZ = new float[MAXP], PF = new float[MAXP];
-    private static final float[] DX = new float[MAXP], DY = new float[MAXP], DZ = new float[MAXP];
-    private static final float[] CX = new float[MAXP], CY = new float[MAXP], CZ = new float[MAXP];
-    private static final float[] WX = new float[MAXP], WY = new float[MAXP], WZ = new float[MAXP];
-    private static final int[] CC = new int[MAXP];
-    private static final float[] RVX = new float[256], RVY = new float[256], RVZ = new float[256];
-    private static final Vector3f CAM_R = new Vector3f(), CAM_U = new Vector3f();
-    private static final float LX = 0.35f, LY = 0.85f, LZ = 0.40f;   // kierunek "światła" do cieniowania skały
+    // paleta bieżącej klatki (rgb bez alfy)
+    private static int PAL_BASE, PAL_HOT, PAL_L1, PAL_L2, PAL_DARK;
+    private static float BASE_A;
+
+    // scratch: pierścienie szlaku (indeks 0 = głowa, dalej od najświeższej do najstarszej próbki)
+    private static final float[] PX = new float[MAXN], PY = new float[MAXN], PZ = new float[MAXN], F = new float[MAXN];
+    private static final float[] TX = new float[MAXN], TY = new float[MAXN], TZ = new float[MAXN];
+    private static final float[] UX = new float[MAXN], UY = new float[MAXN], UZ = new float[MAXN];
+    private static final float[] VX = new float[MAXN], VY = new float[MAXN], VZ = new float[MAXN];
+    // scratch: wstęgi
+    private static final float[] RX = new float[MAXN], RY = new float[MAXN], RZ = new float[MAXN];
+    private static final float[] RW = new float[MAXN];
+    private static final int[] RC = new int[MAXN];
+    // scratch: pierścień rury
+    private static final float[] AX = new float[TUBE], AY = new float[TUBE], AZ = new float[TUBE];
+    private static final float[] BX = new float[TUBE], BY = new float[TUBE], BZ = new float[TUBE];
+    private static final float[] COS = new float[TUBE], SIN = new float[TUBE];
+    // kula
+    private static final float[] SPX = new float[(BANDS + 1) * SEG], SPY = new float[(BANDS + 1) * SEG], SPZ = new float[(BANDS + 1) * SEG];
+    private static final float[] HX = new float[(BANDS + 1) * SEG], HY = new float[(BANDS + 1) * SEG], HZ = new float[(BANDS + 1) * SEG];
+    private static final int[] HC = new int[(BANDS + 1) * SEG];
+
+    static {
+        for (int j = 0; j < TUBE; j++) {
+            COS[j] = (float) Math.cos(j * 2 * Math.PI / TUBE);
+            SIN[j] = (float) Math.sin(j * 2 * Math.PI / TUBE);
+        }
+        for (int b = 0; b <= BANDS; b++) {
+            double lat = Math.PI * b / BANDS;
+            for (int s = 0; s < SEG; s++) {
+                double lon = 2 * Math.PI * s / SEG;
+                SPX[b * SEG + s] = (float) (Math.sin(lat) * Math.cos(lon));
+                SPY[b * SEG + s] = (float) Math.cos(lat);
+                SPZ[b * SEG + s] = (float) (Math.sin(lat) * Math.sin(lon));
+            }
+        }
+    }
+
+    private static int mix(int c1, int c2, float t) {
+        t = Math.max(0f, Math.min(1f, t));
+        int r = (int) (((c1 >> 16) & 0xFF) * (1 - t) + ((c2 >> 16) & 0xFF) * t);
+        int g = (int) (((c1 >> 8) & 0xFF) * (1 - t) + ((c2 >> 8) & 0xFF) * t);
+        int b = (int) ((c1 & 0xFF) * (1 - t) + (c2 & 0xFF) * t);
+        return (r << 16) | (g << 8) | b;
+    }
+
+    private static int argb(float a, int rgb) {
+        int ia = (int) (Math.max(0f, Math.min(1f, a)) * 255f);
+        return (ia << 24) | (rgb & 0xFFFFFF);
+    }
 
     private static void draw(MatrixStack ms, VertexConsumerProvider vcp, MinecraftClient mc, ModConfig k,
-                             float clock, float trailTime) {
+                             float clock, float trailTime, float R) {
         Camera camera = mc.gameRenderer.getCamera();
         Vec3d cam = camera.getCameraPos();
         VertexConsumer vc = vcp.getBuffer(RenderLayers.debugQuads());
         Matrix4f m = ms.peek().getPositionMatrix();
 
         int base = k.cubesColor & 0xFFFFFF;
-        float baseA = (k.cubesColor >>> 24) / 255f;
-        int light = mix(base, 0xFFFFFF, 0.55f);          // "rozgrzana" jasna część przy kostce
-        float s0 = Math.max(0.01f, k.cubesSize * 0.01f);
-        float rock = s0 * 1.15f;
+        BASE_A = (k.cubesColor >>> 24) / 255f;
+        PAL_BASE = base;
+        PAL_HOT = mix(base, 0xFFFFFF, 0.75f);
+        PAL_L1 = mix(base, 0xFFFFFF, 0.45f);
+        PAL_L2 = mix(base, 0xFFFFFF, 0.22f);
+        PAL_DARK = mix(base, 0x000000, 0.45f);
 
-        CAM_R.set(1, 0, 0).rotate(camera.getRotation());
-        CAM_U.set(0, 1, 0).rotate(camera.getRotation());
+        Vector3f right = new Vector3f(1, 0, 0).rotate(camera.getRotation());
+        Vector3f up = new Vector3f(0, 1, 0).rotate(camera.getRotation());
 
-        int idx = 0;
         for (Cube c : cubes) {
-            idx++;
-            float flick = 0.93f + 0.07f * (float) Math.sin(clock * 27f + idx * 2.1f);
-
-            // punkty szlaku (od najstarszego do głowy), względem kamery
-            int n = 0;
-            for (Sample sm : c.trail) {
-                if (n >= MAXP - 1) break;
-                PX[n] = (float) (sm.x - cam.x);
-                PY[n] = (float) (sm.y - cam.y);
-                PZ[n] = (float) (sm.z - cam.z);
-                PF[n] = Math.min(1f, Math.max(0f, (clock - sm.t) / trailTime));
-                n++;
-            }
+            int n = buildRings(c, clock, trailTime, cam);
             float hx = (float) (c.wx - cam.x), hy = (float) (c.wy - cam.y), hz = (float) (c.wz - cam.z);
-            PX[n] = hx;
-            PY[n] = hy;
-            PZ[n] = hz;
-            PF[n] = 0f;
-            n++;
-
-            if (n >= 2) {
-                // kierunki ruchu w punktach szlaku
-                float lx = CAM_R.x, ly = CAM_R.y, lz = CAM_R.z;
-                for (int i = 0; i < n; i++) {
-                    int a = Math.max(0, i - 1), b = Math.min(n - 1, i + 1);
-                    float dx = PX[b] - PX[a], dy = PY[b] - PY[a], dz = PZ[b] - PZ[a];
-                    float l = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
-                    if (l > 1e-5f) {
-                        lx = dx / l;
-                        ly = dy / l;
-                        lz = dz / l;
-                    }
-                    DX[i] = lx;
-                    DY[i] = ly;
-                    DZ[i] = lz;
-                }
-                // 1) szeroka, delikatna poświata wokół całego szlaku
-                strip(vc, m, n, clock, rock * 1.7f, 1.2f, 0.28f, 1.3f, 0f, -1, 0f, light, base, baseA);
-                if (k.cubes3D) {
-                    // 2) cienkie pasma, które na początku okrążają kostkę, a za nią zbiegają się w jeden szlak
-                    for (int sIdx = 0; sIdx < 3; sIdx++) {
-                        strip(vc, m, n, clock, rock * 0.2f, 0.7f, 0.6f, 1.1f, rock * 1.5f, sIdx,
-                                sIdx * 2.0944f, light, base, baseA);
-                    }
-                }
-                // 3) jasny rdzeń szlaku
-                strip(vc, m, n, clock, rock * 0.55f, 0.9f, 0.9f, 1.1f, 0f, -1, 0f, light, base, baseA);
-            }
-
-            // iskry
-            if (k.cubes3D && k.cubesSparks) {
-                for (Spark sp : c.sparks) {
-                    float t = sp.age / sp.life;
-                    float sz = rock * 0.3f * (1f - t) + 0.002f;
-                    int col = argb(baseA * (1f - t), mix(light, base, t));
-                    float x = (float) (sp.x - cam.x), y = (float) (sp.y - cam.y), z = (float) (sp.z - cam.z);
-                    float rx = CAM_R.x * sz, ry = CAM_R.y * sz, rz = CAM_R.z * sz;
-                    float ux = CAM_U.x * sz, uy = CAM_U.y * sz, uz = CAM_U.z * sz;
-                    quad(vc, m, col, col, col, col,
-                            x - rx - ux, y - ry - uy, z - rz - uz, x + rx - ux, y + ry - uy, z + rz - uz,
-                            x + rx + ux, y + ry + uy, z + rz + uz, x - rx + ux, y - ry + uy, z - rz + uz);
-                }
-            }
-
-            // głowa
             if (k.cubes3D) {
-                rock(vc, m, c, hx, hy, hz, rock, mix(base, 0xFFFFFF, 0.35f), baseA, flick);
+                sphere(vc, m, hx, hy, hz, R, c.jit, TX[0], TY[0], TZ[0], PAL_BASE, 0.3f, BASE_A, true);   // skała
+                tube(vc, m, n, 0, R, clock, c);                                                          // rdzeń
+                strands(vc, m, n, R, clock, c);                                                          // smugi
+                embers(vc, m, c, cam, clock, right, up);                                                 // iskry
+                tube(vc, m, n, 1, R, clock, c);                                                          // otoczka ognia
+                if (k.cubesSparks) {
+                    sphere(vc, m, hx, hy, hz, R * 2.0f, null, 0, 0, 0, PAL_BASE, 0f, BASE_A * 0.10f, false); // poświata
+                }
             } else {
-                disc(vc, m, hx, hy, hz, rock * 1.2f, argb(baseA, light), argb(baseA * 0.9f, base));
-            }
-            // poświata za głową (lekko dalej od kamery, żeby nie przecinała skały)
-            float hl = (float) Math.sqrt(hx * hx + hy * hy + hz * hz);
-            if (hl > 1e-4f) {
-                float sh = rock * 1.2f / hl;
-                float gx = hx + hx * sh, gy = hy + hy * sh, gz = hz + hz * sh;
-                disc(vc, m, gx, gy, gz, rock * 2.6f * flick, argb(baseA * 0.35f, light), argb(0f, base));
-                disc(vc, m, gx, gy, gz, rock * 1.7f * flick, argb(baseA * 0.35f, light), argb(0f, base));
+                lightTrail(vc, m, n, R);
+                float h = R * 1.25f;
+                int col = argb(BASE_A, PAL_L2);
+                quad(vc, m, col, hx - right.x * h, hy - right.y * h, hz - right.z * h,
+                        hx - up.x * h, hy - up.y * h, hz - up.z * h,
+                        hx + right.x * h, hy + right.y * h, hz + right.z * h,
+                        hx + up.x * h, hy + up.y * h, hz + up.z * h);
             }
         }
     }
 
-    // ---- kolory ----
-
-    private static int mix(int c0, int c1, float t) {
-        int r = (int) (((c0 >> 16) & 0xFF) * (1f - t) + ((c1 >> 16) & 0xFF) * t);
-        int g = (int) (((c0 >> 8) & 0xFF) * (1f - t) + ((c1 >> 8) & 0xFF) * t);
-        int b = (int) ((c0 & 0xFF) * (1f - t) + (c1 & 0xFF) * t);
-        return (r << 16) | (g << 8) | b;
-    }
-
-    private static int argb(float a, int rgb) {
-        int ai = (int) (Math.max(0f, Math.min(1f, a)) * 255f);
-        return (ai << 24) | (rgb & 0xFFFFFF);
-    }
-
-    /** Jasny przy kostce, potem kolor bazowy, na końcu ciemniejszy żar. */
-    private static int tint(int light, int base, float f) {
-        int dark = (((base >> 16) & 0xFF) / 2 << 16) | (((base >> 8) & 0xFF) / 2 << 8) | ((base & 0xFF) / 2);
-        return f < 0.5f ? mix(light, base, f * 2f) : mix(base, dark, (f - 0.5f) * 2f);
-    }
-
-    private static float smooth(float t) {
-        return t * t * (3f - 2f * t);
-    }
-
-    // ---- wstęga szlaku (zawsze zwrócona do kamery, ciągła, bez przerw, zwężająca się) ----
-
-    private static void strip(VertexConsumer v, Matrix4f m, int n, float clock,
-                              float w0, float wPow, float aMul, float aPow, float radius0, int strand, float phase,
-                              int light, int base, float baseA) {
+    /** Wypełnia scratch: pozycje, tangenty i ramki (parallel transport) pierścieni szlaku. Zwraca liczbę pierścieni. */
+    private static int buildRings(Cube c, float clock, float trailTime, Vec3d cam) {
+        int n = 1;
+        PX[0] = (float) (c.wx - cam.x);
+        PY[0] = (float) (c.wy - cam.y);
+        PZ[0] = (float) (c.wz - cam.z);
+        F[0] = 0f;
+        Iterator<Sample> it = c.trail.descendingIterator();
+        while (it.hasNext() && n < MAXN) {
+            Sample s = it.next();
+            PX[n] = (float) (s.x - cam.x);
+            PY[n] = (float) (s.y - cam.y);
+            PZ[n] = (float) (s.z - cam.z);
+            F[n] = Math.max(0f, Math.min(1f, (clock - s.t) / trailTime));
+            n++;
+        }
         for (int i = 0; i < n; i++) {
-            float f = PF[i];
-            float inv = Math.max(0f, 1f - f);
-            float w = w0 * (float) Math.pow(inv, wPow);
-            float a = baseA * aMul * (float) Math.pow(inv, aPow);
-            float cx = PX[i], cy = PY[i], cz = PZ[i];
-            float dx = DX[i], dy = DY[i], dz = DZ[i];
-            if (strand >= 0) {
-                float rr = radius0 * (1f - smooth(Math.min(1f, f / 0.85f)));   // do ~85% długości zbiega się do osi
-                float ang = phase + f * 4f + clock * 7f;
-                float rx = 0f, ry = 1f, rz = 0f;
-                if (Math.abs(dy) > 0.95f) {
-                    rx = 1f;
-                    ry = 0f;
-                }
-                float e1x = dy * rz - dz * ry, e1y = dz * rx - dx * rz, e1z = dx * ry - dy * rx;
-                float e1l = (float) Math.sqrt(e1x * e1x + e1y * e1y + e1z * e1z);
-                if (e1l > 1e-5f) {
-                    e1x /= e1l;
-                    e1y /= e1l;
-                    e1z /= e1l;
-                }
-                float e2x = dy * e1z - dz * e1y, e2y = dz * e1x - dx * e1z, e2z = dx * e1y - dy * e1x;
-                float cs = (float) Math.cos(ang) * rr, sn = (float) Math.sin(ang) * rr;
-                cx += e1x * cs + e2x * sn;
-                cy += e1y * cs + e2y * sn;
-                cz += e1z * cs + e2z * sn;
-            }
-            // wektor szerokości: prostopadły do kierunku ruchu i do kierunku patrzenia
-            float vx = PX[i], vy = PY[i], vz = PZ[i];
-            float wx = dy * vz - dz * vy, wy = dz * vx - dx * vz, wz = dx * vy - dy * vx;
-            float wl = (float) Math.sqrt(wx * wx + wy * wy + wz * wz);
-            if (wl > 1e-5f) {
-                wx /= wl;
-                wy /= wl;
-                wz /= wl;
+            int a = Math.max(i - 1, 0), b = Math.min(i + 1, n - 1);
+            float dx = PX[a] - PX[b], dy = PY[a] - PY[b], dz = PZ[a] - PZ[b];
+            float len = (float) Math.sqrt(dx * dx + dy * dy + dz * dz);
+            if (len > 1e-5f) {
+                TX[i] = dx / len;
+                TY[i] = dy / len;
+                TZ[i] = dz / len;
+            } else if (i > 0) {
+                TX[i] = TX[i - 1];
+                TY[i] = TY[i - 1];
+                TZ[i] = TZ[i - 1];
             } else {
-                wx = CAM_R.x;
-                wy = CAM_R.y;
-                wz = CAM_R.z;
+                TX[i] = c.lastT.x;
+                TY[i] = c.lastT.y;
+                TZ[i] = c.lastT.z;
             }
-            CX[i] = cx;
-            CY[i] = cy;
-            CZ[i] = cz;
-            WX[i] = wx * w;
-            WY[i] = wy * w;
-            WZ[i] = wz * w;
-            CC[i] = argb(a, tint(light, base, f));
         }
-        for (int i = 0; i < n - 1; i++) {
-            int j = i + 1;
-            if ((CC[i] >>> 24) == 0 && (CC[j] >>> 24) == 0) continue;
-            quad(v, m, CC[i], CC[i], CC[j], CC[j],
-                    CX[i] - WX[i], CY[i] - WY[i], CZ[i] - WZ[i],
-                    CX[i] + WX[i], CY[i] + WY[i], CZ[i] + WZ[i],
-                    CX[j] + WX[j], CY[j] + WY[j], CZ[j] + WZ[j],
-                    CX[j] - WX[j], CY[j] - WY[j], CZ[j] - WZ[j]);
-        }
-    }
-
-    // ---- głowa: nierówna, kulista "skała" z cieniowaniem ----
-
-    private static void rock(VertexConsumer v, Matrix4f m, Cube c, float x, float y, float z, float r,
-                             int rgb, float alpha, float flick) {
-        float cs = (float) Math.cos(c.spin), sn = (float) Math.sin(c.spin);
-        float kx = c.spinAxis.x, ky = c.spinAxis.y, kz = c.spinAxis.z;
-        for (int i = 0; i < NV; i++) {
-            float rad = r * c.noise[i];
-            float vx = BV[i * 3] * rad, vy = BV[i * 3 + 1] * rad, vz = BV[i * 3 + 2] * rad;
-            float dot = kx * vx + ky * vy + kz * vz;
-            float cx = ky * vz - kz * vy, cy = kz * vx - kx * vz, cz = kx * vy - ky * vx;
-            RVX[i] = vx * cs + cx * sn + kx * dot * (1 - cs);
-            RVY[i] = vy * cs + cy * sn + ky * dot * (1 - cs);
-            RVZ[i] = vz * cs + cz * sn + kz * dot * (1 - cs);
-        }
-        int rr = (rgb >> 16) & 0xFF, gg = (rgb >> 8) & 0xFF, bb = rgb & 0xFF;
-        for (int f = 0; f < BF.length; f += 3) {
-            int a = BF[f], b = BF[f + 1], d = BF[f + 2];
-            float e1x = RVX[b] - RVX[a], e1y = RVY[b] - RVY[a], e1z = RVZ[b] - RVZ[a];
-            float e2x = RVX[d] - RVX[a], e2y = RVY[d] - RVY[a], e2z = RVZ[d] - RVZ[a];
-            float nx = e1y * e2z - e1z * e2y, ny = e1z * e2x - e1x * e2z, nz = e1x * e2y - e1y * e2x;
-            float gx = RVX[a] + RVX[b] + RVX[d], gy = RVY[a] + RVY[b] + RVY[d], gz = RVZ[a] + RVZ[b] + RVZ[d];
-            if (nx * gx + ny * gy + nz * gz < 0f) {
-                nx = -nx;
-                ny = -ny;
-                nz = -nz;
+        float ux = c.u.x, uy = c.u.y, uz = c.u.z;
+        for (int i = 0; i < n; i++) {
+            float d = ux * TX[i] + uy * TY[i] + uz * TZ[i];
+            ux -= TX[i] * d;
+            uy -= TY[i] * d;
+            uz -= TZ[i] * d;
+            float l = (float) Math.sqrt(ux * ux + uy * uy + uz * uz);
+            if (l < 1e-4f) {
+                // zdegenerowana ramka: weź dowolny wektor prostopadły do T (T × oś)
+                if (Math.abs(TY[i]) < 0.9f) {
+                    ux = -TZ[i];
+                    uy = 0f;
+                    uz = TX[i];
+                } else {
+                    ux = 0f;
+                    uy = TZ[i];
+                    uz = -TY[i];
+                }
+                l = (float) Math.sqrt(ux * ux + uy * uy + uz * uz);
+                if (l < 1e-6f) {
+                    ux = 0f;
+                    uy = 1f;
+                    uz = 0f;
+                    l = 1f;
+                }
             }
-            float nl = (float) Math.sqrt(nx * nx + ny * ny + nz * nz);
-            float lit = nl > 1e-8f ? Math.max(0f, (nx * LX + ny * LY + nz * LZ) / nl) : 0f;
-            float shade = (0.5f + 0.5f * lit) * flick;
-            int col = argb(alpha, (Math.min(255, (int) (rr * shade)) << 16)
-                    | (Math.min(255, (int) (gg * shade)) << 8) | Math.min(255, (int) (bb * shade)));
-            quad(v, m, col, col, col, col,
-                    x + RVX[a], y + RVY[a], z + RVZ[a], x + RVX[b], y + RVY[b], z + RVZ[b],
-                    x + RVX[d], y + RVY[d], z + RVZ[d], x + RVX[d], y + RVY[d], z + RVZ[d]);
+            ux /= l;
+            uy /= l;
+            uz /= l;
+            UX[i] = ux;
+            UY[i] = uy;
+            UZ[i] = uz;
+            VX[i] = TY[i] * uz - TZ[i] * uy;
+            VY[i] = TZ[i] * ux - TX[i] * uz;
+            VZ[i] = TX[i] * uy - TY[i] * ux;
+        }
+        c.u.set(UX[0], UY[0], UZ[0]);
+        c.lastT.set(TX[0], TY[0], TZ[0]);
+        return n;
+    }
+
+    // ---- profile szlaku ----
+
+    private static float tubeRadius(int kind, float f, float R, float flick) {
+        float inv = Math.max(0f, 1f - f);
+        if (kind == 0) return R * 0.95f * (float) Math.pow(inv, 0.85);   // rdzeń zwęża się do zera
+        // otoczka: opływa skałę (1.15R), rozszerza się za nią (1.5R), potem się zwęża i łączy z rdzeniem
+        float w = f < 0.2f ? (1.15f + 1.75f * f) : 1.5f * (float) Math.pow(Math.max(0f, 1f - (f - 0.2f) / 0.8f), 1.2);
+        return R * w * flick;
+    }
+
+    private static int tubeColor(int kind, float f) {
+        float inv = Math.max(0f, 1f - f);
+        if (kind == 0) {
+            int rgb = f < 0.55f ? mix(PAL_HOT, PAL_BASE, f / 0.55f) : mix(PAL_BASE, PAL_DARK, (f - 0.55f) / 0.45f);
+            return argb(BASE_A * 0.9f * (float) Math.pow(inv, 0.9), rgb);
+        }
+        return argb(BASE_A * 0.30f * (float) Math.pow(inv, 1.1), mix(PAL_L2, PAL_BASE, f));
+    }
+
+    private static void ringPts(int i, float r, float[] ox, float[] oy, float[] oz) {
+        for (int j = 0; j < TUBE; j++) {
+            float cs = COS[j] * r, sn = SIN[j] * r;
+            ox[j] = PX[i] + UX[i] * cs + VX[i] * sn;
+            oy[j] = PY[i] + UY[i] * cs + VY[i] * sn;
+            oz[j] = PZ[i] + UZ[i] * cs + VZ[i] * sn;
         }
     }
 
-    /** Koło zwrócone do kamery: środek i brzeg mogą mieć różny kolor/alfę (miękka poświata). */
-    private static void disc(VertexConsumer v, Matrix4f m, float x, float y, float z, float r, int centerCol, int rimCol) {
-        float[] px = new float[13], py = new float[13], pz = new float[13];
-        for (int i = 0; i < 12; i++) {
-            float a = i * 0.5236f;
-            float cs = (float) Math.cos(a) * r, sn = (float) Math.sin(a) * r;
-            px[i] = x + CAM_R.x * cs + CAM_U.x * sn;
-            py[i] = y + CAM_R.y * cs + CAM_U.y * sn;
-            pz[i] = z + CAM_R.z * cs + CAM_U.z * sn;
-        }
-        px[12] = px[0];
-        py[12] = py[0];
-        pz[12] = pz[0];
-        for (int i = 0; i < 12; i += 2) {
-            quad(v, m, centerCol, rimCol, rimCol, rimCol,
-                    x, y, z, px[i], py[i], pz[i], px[i + 1], py[i + 1], pz[i + 1], px[i + 2], py[i + 2], pz[i + 2]);
+    /** Ciągła rura przez wszystkie pierścienie (bez przerw), zwężająca się ku końcowi. */
+    private static void tube(VertexConsumer vc, Matrix4f m, int n, int kind, float R, float clock, Cube c) {
+        if (n < 2) return;
+        float[] ax = AX, ay = AY, az = AZ, bx = BX, by = BY, bz = BZ;
+        float flick = 1f + 0.07f * (float) Math.sin(clock * 37f + c.seed);
+        float rA = tubeRadius(kind, F[0], R, flick);
+        int cA = tubeColor(kind, F[0]);
+        ringPts(0, rA, ax, ay, az);
+        for (int i = 1; i < n; i++) {
+            float fl = 1f + 0.07f * (float) Math.sin(clock * 37f + c.seed + i * 1.7f);
+            float rB = tubeRadius(kind, F[i], R, fl);
+            int cB = tubeColor(kind, F[i]);
+            ringPts(i, rB, bx, by, bz);
+            if ((cA >>> 24) > 1 || (cB >>> 24) > 1) {
+                for (int j = 0; j < TUBE; j++) {
+                    int j2 = (j + 1) % TUBE;
+                    quadC(vc, m,
+                            ax[j], ay[j], az[j], cA, ax[j2], ay[j2], az[j2], cA,
+                            bx[j2], by[j2], bz[j2], cB, bx[j], by[j], bz[j], cB);
+                }
+            }
+            float[] t;
+            t = ax; ax = bx; bx = t;
+            t = ay; ay = by; by = t;
+            t = az; az = bz; bz = t;
+            rA = rB;
+            cA = cB;
         }
     }
 
-    /** Quad rysowany z obu stron (bez tego znika przy włączonym culling); każdy wierzchołek ma własny kolor. */
-    private static void quad(VertexConsumer v, Matrix4f m, int ca, int cb, int cc, int cd,
+    /**
+     * Trzy cienkie smugi: zaczynają się po bokach skały, skręcają się wokół rdzenia i zbiegają do niego za meteorytem.
+     */
+    private static void strands(VertexConsumer vc, Matrix4f m, int n, float R, float clock, Cube c) {
+        for (int s = 0; s < 3; s++) {
+            float phase = s * 2.0944f + clock * 7f + c.seed;
+            int cnt = 0;
+            for (int i = 0; i < n && cnt < MAXN; i++) {
+                float f = F[i];
+                if (f >= 0.65f) break;
+                float rho = R * 1.3f * (1f - f / 0.6f);
+                if (rho < 0f) rho = 0f;
+                float ang = phase + f * 6f;
+                float cs = (float) Math.cos(ang) * rho, sn = (float) Math.sin(ang) * rho;
+                RX[cnt] = PX[i] + UX[i] * cs + VX[i] * sn;
+                RY[cnt] = PY[i] + UY[i] * cs + VY[i] * sn;
+                RZ[cnt] = PZ[i] + UZ[i] * cs + VZ[i] * sn;
+                RW[cnt] = R * 0.24f * (1f - f);
+                float fade = 1f - f / 0.65f;
+                RC[cnt] = argb(BASE_A * 0.9f * (float) Math.pow(fade, 0.6), mix(PAL_L1, PAL_BASE, f / 0.65f));
+                // zapamiętaj indeks pierścienia, żeby policzyć stronę wstęgi względem kamery
+                cnt++;
+            }
+            ribbon(vc, m, cnt);
+        }
+    }
+
+    /** Lekki wariant: płaska wstęga zwrócona do kamery. */
+    private static void lightTrail(VertexConsumer vc, Matrix4f m, int n, float R) {
+        int cnt = 0;
+        for (int i = 0; i < n && cnt < MAXN; i++) {
+            float f = F[i];
+            RX[cnt] = PX[i];
+            RY[cnt] = PY[i];
+            RZ[cnt] = PZ[i];
+            RW[cnt] = R * 0.95f * (float) Math.pow(Math.max(0f, 1f - f), 0.85);
+            int rgb = f < 0.55f ? mix(PAL_HOT, PAL_BASE, f / 0.55f) : mix(PAL_BASE, PAL_DARK, (f - 0.55f) / 0.45f);
+            RC[cnt] = argb(BASE_A * 0.9f * (float) Math.pow(Math.max(0f, 1f - f), 0.9), rgb);
+            cnt++;
+        }
+        ribbon(vc, m, cnt);
+    }
+
+    /** Wstęga przez punkty RX/RY/RZ (kamera w (0,0,0)), szerokość RW, kolor RC; strona liczona względem kamery. */
+    private static void ribbon(VertexConsumer vc, Matrix4f m, int cnt) {
+        if (cnt < 2) return;
+        float px = 0, py = 0, pz = 0, qx = 0, qy = 0, qz = 0;   // poprzedni lewy / prawy brzeg
+        for (int i = 0; i < cnt; i++) {
+            int a = Math.max(i - 1, 0), b = Math.min(i + 1, cnt - 1);
+            float tx = RX[a] - RX[b], ty = RY[a] - RY[b], tz = RZ[a] - RZ[b];
+            // strona = T × kierunek do kamery (kamera jest w początku układu)
+            float sx = ty * RZ[i] - tz * RY[i], sy = tz * RX[i] - tx * RZ[i], sz = tx * RY[i] - ty * RX[i];
+            float sl = (float) Math.sqrt(sx * sx + sy * sy + sz * sz);
+            if (sl > 1e-6f) {
+                sx = sx / sl * RW[i];
+                sy = sy / sl * RW[i];
+                sz = sz / sl * RW[i];
+            } else {
+                sx = sy = sz = 0f;
+            }
+            float lx = RX[i] - sx, ly = RY[i] - sy, lz = RZ[i] - sz;
+            float rx = RX[i] + sx, ry = RY[i] + sy, rz = RZ[i] + sz;
+            if (i > 0 && ((RC[i] >>> 24) > 1 || (RC[i - 1] >>> 24) > 1)) {
+                quadC(vc, m, px, py, pz, RC[i - 1], qx, qy, qz, RC[i - 1], rx, ry, rz, RC[i], lx, ly, lz, RC[i]);
+            }
+            px = lx;
+            py = ly;
+            pz = lz;
+            qx = rx;
+            qy = ry;
+            qz = rz;
+        }
+    }
+
+    /** Kula (lekko nierówna skała, z prostym cieniowaniem) albo gładka poświata. */
+    private static void sphere(VertexConsumer vc, Matrix4f m, float cx, float cy, float cz, float R, float[] jit,
+                               float tx, float ty, float tz, int rgb, float stretch, float alpha, boolean shade) {
+        if (alpha <= 0.004f) return;
+        // kierunek światła (z góry, trochę z przodu) – daje bryłę, zamiast płaskiej plamy
+        final float lx = 0.35f, ly = 0.85f, lz = 0.4f;
+        for (int b = 0; b <= BANDS; b++) {
+            for (int s = 0; s < SEG; s++) {
+                int idx = b * SEG + s;
+                float nx = SPX[idx], ny = SPY[idx], nz = SPZ[idx];
+                float r = R;
+                if (jit != null && b > 0 && b < BANDS) r *= jit[idx];
+                float dotT = nx * tx + ny * ty + nz * tz;
+                HX[idx] = cx + nx * r + tx * dotT * r * stretch;     // lekko wydłużona wzdłuż ruchu
+                HY[idx] = cy + ny * r + ty * dotT * r * stretch;
+                HZ[idx] = cz + nz * r + tz * dotT * r * stretch;
+                int col = rgb;
+                if (shade) {
+                    float l = nx * lx + ny * ly + nz * lz;
+                    float sh = 0.72f + 0.28f * Math.max(-1f, Math.min(1f, l));
+                    // przód skały (kierunek ruchu) jest bardziej rozgrzany
+                    int lit = mix(rgb, PAL_L2, Math.max(0f, dotT) * 0.6f);
+                    col = mix(0x000000, lit, sh);
+                }
+                HC[idx] = argb(alpha, col);
+            }
+        }
+        for (int b = 0; b < BANDS; b++) {
+            for (int s = 0; s < SEG; s++) {
+                int s2 = (s + 1) % SEG;
+                int i0 = b * SEG + s, i1 = b * SEG + s2, i2 = (b + 1) * SEG + s2, i3 = (b + 1) * SEG + s;
+                quadC(vc, m, HX[i0], HY[i0], HZ[i0], HC[i0], HX[i1], HY[i1], HZ[i1], HC[i1],
+                        HX[i2], HY[i2], HZ[i2], HC[i2], HX[i3], HY[i3], HZ[i3], HC[i3]);
+            }
+        }
+    }
+
+    private static void embers(VertexConsumer vc, Matrix4f m, Cube c, Vec3d cam, float clock, Vector3f right, Vector3f up) {
+        for (Ember e : c.embers) {
+            float k = Math.max(0f, e.life / e.max);       // 1 = świeża, 0 = gaśnie
+            float h = e.size * (0.4f + 0.6f * k);
+            float x = (float) (e.x - cam.x), y = (float) (e.y - cam.y), z = (float) (e.z - cam.z);
+            int col = argb(BASE_A * 0.95f * k, mix(PAL_BASE, PAL_HOT, k));
+            quad(vc, m, col, x - right.x * h - up.x * h, y - right.y * h - up.y * h, z - right.z * h - up.z * h,
+                    x + right.x * h - up.x * h, y + right.y * h - up.y * h, z + right.z * h - up.z * h,
+                    x + right.x * h + up.x * h, y + right.y * h + up.y * h, z + right.z * h + up.z * h,
+                    x - right.x * h + up.x * h, y - right.y * h + up.y * h, z - right.z * h + up.z * h);
+        }
+    }
+
+    // ---- quady (zawsze z obu stron, bo nie mamy pewności co do cullingu) ----
+
+    private static void quad(VertexConsumer v, Matrix4f m, int c,
                              float ax, float ay, float az, float bx, float by, float bz,
                              float cx, float cy, float cz, float dx, float dy, float dz) {
+        quadC(v, m, ax, ay, az, c, bx, by, bz, c, cx, cy, cz, c, dx, dy, dz, c);
+    }
+
+    private static void quadC(VertexConsumer v, Matrix4f m,
+                              float ax, float ay, float az, int ca, float bx, float by, float bz, int cb,
+                              float cx, float cy, float cz, int cc, float dx, float dy, float dz, int cd) {
         v.vertex(m, ax, ay, az).color(ca);
         v.vertex(m, bx, by, bz).color(cb);
         v.vertex(m, cx, cy, cz).color(cc);
