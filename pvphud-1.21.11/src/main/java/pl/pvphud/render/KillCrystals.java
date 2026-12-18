@@ -31,18 +31,33 @@ public final class KillCrystals {
     private static final float STAGGER = 0.09f;       // opóźnienie między kolejnymi kryształami
     private static final float ARRIVE = 1.0f;         // przelot z nieba (hamowanie przy lądowaniu)
     private static final float LASER_DELAY = 0.15f;   // po przylocie zaczyna strzelać
-    private static final float LASER_TIME = 1.9f;     // czas strzelania (wspólny koniec dla wszystkich)
+    // lasery strzelają po kolei: żółty, niebieski, czerwony, zielony, fioletowy, pomarańczowy (indeksy w COLORS)
+    private static final int[] FIRE_ORDER = {2, 0, 4, 1, 5, 3};
+    private static final float[] FIRE_DUR = {0.75f, 0.5f, 0.75f, 0.75f, 0.75f, 0.75f};
+    private static final float LASER_TIME = 4.25f;    // suma czasów strzelania
     private static final float HOLD_AFTER = 1.0f;     // po laserach kryształy jeszcze chwilę wiszą
     private static final float DEPART = 1.2f;         // odlot z przyspieszeniem
 
-    private static final float T_LASER_END = (N - 1) * STAGGER + ARRIVE + LASER_DELAY + LASER_TIME;
+    private static final float T_LASER_START = (N - 1) * STAGGER + ARRIVE + LASER_DELAY;   // wszystkie już wiszą
+    private static final float T_LASER_END = T_LASER_START + LASER_TIME;
+    private static final float[] FIRE_OFF = new float[N];      // początek strzału kryształu i (względem T_LASER_START)
+    private static final float[] FIRE_LEN = new float[N];
+
+    static {
+        float acc = 0f;
+        for (int k = 0; k < N; k++) {
+            FIRE_OFF[FIRE_ORDER[k]] = acc;
+            FIRE_LEN[FIRE_ORDER[k]] = FIRE_DUR[k];
+            acc += FIRE_DUR[k];
+        }
+    }
     private static final float T_DEPART = T_LASER_END + HOLD_AFTER;
     private static final float T_TOTAL = T_DEPART + (N - 1) * STAGGER + DEPART;
 
     private static final float SKY = 34f;             // z jakiej wysokości przylatują
-    private static final float ARC_RADIUS = 2.3f;
-    private static final float ARC_BASE = 1.0f;       // wysokość środka łuku nad stopami
-    private static final float ARC_HEIGHT = 2.2f;     // szczyt łuku = ARC_BASE + ARC_HEIGHT (ok. 3 bloki nad ziemią)
+    private static final float ARC_RADIUS = 3.2f;
+    private static final float ARC_BASE = 1.8f;       // wysokość środka łuku nad stopami
+    private static final float ARC_HEIGHT = 2.4f;     // szczyt łuku = ARC_BASE + ARC_HEIGHT (ok. 4 bloki nad ziemią)
 
     private static final Random RNG = new Random();
 
@@ -164,24 +179,23 @@ public final class KillCrystals {
             if (!VIS[i]) continue;
             float x = (float) (CX[i] - cam.x), y = (float) (CY[i] - cam.y), z = (float) (CZ[i] - cam.z);
             float ang = t * 1.6f + PH[i];
-            crystal(vc, m, x, y, z, ang, 0.55f, 0.28f, 0.42f, 0.34f, mix(COLORS[i], 0xFFFFFF, 0.55f), 1f);   // jasny rdzeń
-            crystal(vc, m, x, y, z, ang, 1f, 0.28f, 0.42f, 0.34f, COLORS[i], 0.80f);                         // ściany
+            crystal(vc, m, x, y, z, ang, 0.55f, 0.38f, 0.58f, 0.46f, mix(COLORS[i], 0xFFFFFF, 0.55f), 1f);   // jasny rdzeń
+            crystal(vc, m, x, y, z, ang, 1f, 0.38f, 0.58f, 0.46f, COLORS[i], 0.80f);                         // ściany
         }
 
         // 2) lasery
-        float tl0 = T_LASER_END - LASER_TIME;
         for (int i = 0; i < N; i++) {
             if (!VIS[i]) continue;
-            float fireAt = i * STAGGER + ARRIVE + LASER_DELAY;
-            if (t < fireAt || t > T_LASER_END) continue;
-            float a = clamp01((t - fireAt) / 0.12f) * clamp01((T_LASER_END - t) / 0.3f);
+            float s0 = T_LASER_START + FIRE_OFF[i], s1 = s0 + FIRE_LEN[i];
+            if (t < s0 || t > s1) continue;
+            float a = clamp01((t - s0) / 0.08f) * clamp01((s1 - t) / 0.12f);
             if (a <= 0.01f) continue;
             // punkt trafienia przesuwa się wzdłuż ciała
             float frac = 0.5f + 0.5f * (float) Math.sin(t * 9f + PH[i] * 3f);
             double bx = ox + 0.08 * Math.sin(t * 23f + PH[i]);
             double by = oy + 0.15 + frac * 1.45;
             double bz = oz + 0.08 * Math.cos(t * 19f + PH[i]);
-            float ax = (float) (CX[i] - cam.x), ay = (float) (CY[i] - 0.34 - cam.y), az = (float) (CZ[i] - cam.z);
+            float ax = (float) (CX[i] - cam.x), ay = (float) (CY[i] - 0.46 - cam.y), az = (float) (CZ[i] - cam.z);
             float ex = (float) (bx - cam.x), ey = (float) (by - cam.y), ez = (float) (bz - cam.z);
             float pulse = 0.85f + 0.15f * (float) Math.sin(t * 40f + PH[i]);
             beam(vc, m, ax, ay, az, ex, ey, ez, 0.12f * pulse, argb(0.30f * a, COLORS[i]), 1f);
@@ -190,14 +204,6 @@ public final class KillCrystals {
             float h = 0.12f * pulse;
             billboard(vc, m, ex, ey, ez, h * 2f, argb(0.25f * a, COLORS[i]), right, up);
             billboard(vc, m, ex, ey, ez, h, argb(0.7f * a, mix(COLORS[i], 0xFFFFFF, 0.7f)), right, up);
-        }
-
-        // 3) poświata kryształów
-        for (int i = 0; i < N; i++) {
-            if (!VIS[i]) continue;
-            float x = (float) (CX[i] - cam.x), y = (float) (CY[i] - cam.y), z = (float) (CZ[i] - cam.z);
-            billboard(vc, m, x, y, z, 0.75f, argb(0.10f, COLORS[i]), right, up);
-            billboard(vc, m, x, y, z, 0.48f, argb(0.14f, COLORS[i]), right, up);
         }
     }
 
