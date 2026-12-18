@@ -101,6 +101,7 @@ public class ModConfig {
     public float cubesSpeed = 1f;
     public float cubesTrail = 0.35f;        // długość życia szlaku w sekundach
     public boolean cubes3D = true;          // false = płaskie kwadraty (lżejsze)
+    public boolean cubesSparks = true;      // iskry i poświata
 
     // ---- Hitboxy ----
     public boolean hitboxEnabled = false;
