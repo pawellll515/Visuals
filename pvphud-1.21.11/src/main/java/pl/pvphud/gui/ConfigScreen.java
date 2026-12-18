@@ -702,7 +702,7 @@ public class ConfigScreen extends Screen {
         fx.add(new Cycle("Kolejność nicków na czacie", new String[]{"Dowolna", "Ty zabiłeś X (Ty pierwszy)", "X zabity przez Ciebie", "Obie kolejności"},
                 () -> ModConfig.I.killChatOrder, v -> ModConfig.I.killChatOrder = v));
         fx.add(new Info("Inne niż \"Dowolna\": liczy się tylko czat. \"Obie kolejności\" pasuje do każdego formatu z nickami."));
-        fx.add(new Cycle("Rodzaj efektu", new String[]{"Wybuch gwiazdek", "Fajerwerki", "Fala uderzeniowa", "Błysk ekranu", "Deszcz konfetti"},
+        fx.add(new Cycle("Rodzaj efektu", new String[]{"Wybuch gwiazdek", "Fajerwerki", "Fala uderzeniowa", "Błysk ekranu", "Deszcz konfetti", "Kryształy 3D"},
                 () -> ModConfig.I.killFxStyle, v -> ModConfig.I.killFxStyle = v));
         fx.add(toggle("Napis ZABITO", () -> ModConfig.I.killFxText, v -> ModConfig.I.killFxText = v));
         fx.add(color("Kolor", () -> ModConfig.I.killFxColor, v -> ModConfig.I.killFxColor = v | 0xFF000000));
