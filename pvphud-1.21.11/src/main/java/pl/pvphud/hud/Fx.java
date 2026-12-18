@@ -59,6 +59,7 @@ public final class Fx {
 
     private static String killText;
     private static long killMs;
+    private static net.minecraft.util.math.Vec3d killPos;   // gdzie zginął cel (stopy), dla efektu z kryształami
 
     // ------------------------------------------------------------ zdarzenia
 
@@ -82,6 +83,8 @@ public final class Fx {
         int order = ModConfig.I.killChatOrder;     // 1: "ja zabiłem ofiarę", 2: "ofiara ... przez mnie"
         if (order == 1 && iMe > iTarget) return;
         if (order == 2 && iTarget > iMe) return;
+        Entity victim = mc.world == null ? null : mc.world.getEntityById(targetId);
+        killPos = victim != null ? new net.minecraft.util.math.Vec3d(victim.getX(), victim.getY(), victim.getZ()) : lastPos;
         killPending = ModConfig.I.killFxEnabled;
         killText = targetName;
         targetId = -1;
@@ -93,6 +96,13 @@ public final class Fx {
     }
 
     public static void testKill() {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (mc.player != null) {
+            // podgląd: 4 bloki przed tobą
+            double yaw = Math.toRadians(mc.player.getYaw());
+            killPos = new net.minecraft.util.math.Vec3d(mc.player.getX() - Math.sin(yaw) * 4.0,
+                    mc.player.getY(), mc.player.getZ() + Math.cos(yaw) * 4.0);
+        }
         killPending = true;
         killText = "Test";
     }
@@ -113,6 +123,7 @@ public final class Fx {
             // serwery blokujące pakiety życia/śmierci: cel po prostu znika. Traktujemy to jako zabójstwo tylko w trybie 1,
             // gdy zniknął zaraz po trafieniu i był blisko (nie teleport ani wyjście z zasięgu).
             if (ModConfig.I.killFxMode == 1 && since < 5000 && lastDist <= 12f) {
+                killPos = lastPos;
                 killPending = ModConfig.I.killFxEnabled;
                 killText = targetName;
             }
@@ -123,6 +134,7 @@ public final class Fx {
         // serwery zamiast usuwać zabitego gracza często teleportują go na spawn: nagły skok pozycji zaraz po trafieniu
         net.minecraft.util.math.Vec3d pos = new net.minecraft.util.math.Vec3d(e.getX(), e.getY(), e.getZ());
         if (!chatOnly && lastPos != null && ModConfig.I.killFxMode == 1 && lastDist <= 12f && pos.distanceTo(lastPos) > 12.0) {
+            killPos = lastPos;
             killPending = ModConfig.I.killFxEnabled;
             killText = targetName;
             targetId = -1;
@@ -146,6 +158,7 @@ public final class Fx {
 
         // efekt zabójstwa tylko po faktycznej śmierci gracza
         if (!chatOnly && (le.isDead() || le.getHealth() <= 0f || le.deathTime > 0)) {
+            killPos = pos;
             killPending = ModConfig.I.killFxEnabled;
             killText = targetName;
             targetId = -1;
@@ -246,6 +259,11 @@ public final class Fx {
     }
 
     private static void spawnKill(ModConfig k, int w, int h) {
+        if (k.killFxStyle == 5) {   // kryształy 3D w świecie: zamiast napisu i cząsteczek na ekranie
+            killText = null;
+            pl.pvphud.render.KillCrystals.start(killPos);
+            return;
+        }
         float cx = w / 2f, cy = h * 0.38f;
         int col = k.killFxColor;
         switch (k.killFxStyle) {
