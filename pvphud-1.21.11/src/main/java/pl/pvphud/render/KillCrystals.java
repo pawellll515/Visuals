@@ -202,10 +202,20 @@ public final class KillCrystals {
     private static float bodyT;
     private static float limbPh, limbAm, bodyU;
 
-    /** Dla BipedFloatMixin: czy właśnie rysowane jest ciało z efektu (w tej chwili ustawiane są kąty modelu). */
-    public static boolean floating() { return bodyPushed; }
-    public static float floatTime() { return bodyT; }
-    public static float floatStrength() { return bodyU; }
+    // Kąty modelu są ustawiane dopiero przy wykonaniu kolejki renderu (po zakończeniu render()), więc zamiast flagi
+    // "teraz rysujemy ciało" zapamiętujemy sam obiekt stanu renderu ciała oraz czas i siłę z tej klatki.
+    private static Object markedState;
+    private static float markedT, markedU;
+
+    public static void markState(Object st) {
+        markedState = st;
+        markedT = bodyT;
+        markedU = bodyU;
+    }
+
+    public static boolean isMarked(Object st) { return st != null && st == markedState; }
+    public static float floatTime() { return markedT; }
+    public static float floatStrength() { return markedU; }
 
     private static java.lang.reflect.Field[] labelFields;
     private static java.lang.reflect.Field limbA, limbB;
