@@ -29,8 +29,6 @@ public abstract class LivingEntityRendererMixin {
         // zabity przez nas gracz: unosi się bez przechyłu śmierci (efekt kryształów)
         if (KillCrystals.applyBody(state.deathTime, state.x, state.y, state.z, matrices)) {
             state.deathTime = 0f;
-            state.limbFrequency = KillCrystals.limbPhase();
-            state.limbAmplitudeMultiplier = KillCrystals.limbAmp();
             if (KillCrystals.bodyCalm()) state.hurt = false;     // bez czerwonego błysku przez cały czas rozpływania
         }
         HitColor.beginEntity(state.hurt);
