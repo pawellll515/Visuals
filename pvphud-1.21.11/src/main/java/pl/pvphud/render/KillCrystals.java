@@ -16,6 +16,7 @@ import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.client.render.command.OrderedRenderCommandQueue;
 import net.minecraft.client.render.entity.LivingEntityRenderer;
 import net.minecraft.client.render.entity.state.LivingEntityRenderState;
+import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
 import net.minecraft.client.render.state.CameraRenderState;
 import pl.pvphud.hud.ArmorLayers;
 import net.minecraft.util.math.RotationAxis;
@@ -163,14 +164,17 @@ public final class KillCrystals {
         bodyT = t;
         bodyAlpha = alphaAt(t);
         float u = smooth(t / 0.5f);                                          // płynne wznoszenie
-        float bob = 0.04f * (float) Math.sin(t * 1.8f) * u;
+        float bob = 0.07f * (float) Math.sin(t * 1.5f) * u;
+        limbPh = t * 1.1f;
+        limbAm = u * (0.22f + 0.1f * (float) Math.sin(t * 0.8f));
         ms.push();
         bodyPushed = true;
         ms.translate(0.0, LIFT * u + bob, 0.0);
         // ciało zostaje w pionie; tylko ledwo zauważalne kołysanie wokół środka tułowia
         ms.translate(0.0, 0.9, 0.0);
-        ms.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(u * 1.5f * (float) Math.sin(t * 0.7f + 1f)));
-        ms.multiply(RotationAxis.POSITIVE_X.rotationDegrees(u * 1.5f * (float) Math.sin(t * 0.9f)));
+        ms.multiply(RotationAxis.POSITIVE_Y.rotationDegrees(u * 28f * (float) Math.sin(t * 0.45f)));      // powolny obrót
+        ms.multiply(RotationAxis.POSITIVE_Z.rotationDegrees(u * 6f * (float) Math.sin(t * 0.7f + 1f)));
+        ms.multiply(RotationAxis.POSITIVE_X.rotationDegrees(u * (-9f + 5f * (float) Math.sin(t * 0.9f))));  // lekko odchylony do tyłu
         ms.translate(0.0, -0.9, 0.0);
         return true;
     }
@@ -192,6 +196,11 @@ public final class KillCrystals {
     private static boolean resubmitting;
     private static float bodyAlpha = 1f;
     private static float bodyT;
+    private static float limbPh, limbAm;
+
+    /** Faza i amplituda machania kończynami: luźne, powolne ruchy jak w stanie nieważkości. */
+    public static float limbPhase() { return limbPh; }
+    public static float limbAmp() { return limbAm; }
 
     private static float alphaAt(float t) {
         float u = clamp01((t - T_DISSOLVE_START) / (T_DISSOLVE_END - T_DISSOLVE_START));
@@ -200,45 +209,84 @@ public final class KillCrystals {
 
     // ---------------- duch ciała: rysujemy zapamiętany stan renderu, gdy serwer już usunął gracza ----------------
 
-    private static Object cRenderer, ghostRenderer;
-    private static LivingEntityRenderState cState, ghostState;
-    private static CameraRenderState cCamera, ghostCamera;
-    private static long cNs, lastRealNs;
+    private static Object ghostRenderer;
+    private static LivingEntityRenderState ghostState;
+    private static CameraRenderState ghostCamera;
+    private static long lastRealNs;
     private static boolean ghostRendering;
     private static boolean ghostFailed;
 
-    /** Wołane z mixina dla każdego umierającego bytu przed jego rysowaniem. */
-    public static void observe(Object renderer, LivingEntityRenderState st, CameraRenderState cam) {
-        if (ghostRendering || st.deathTime <= 0f) return;
-        long now = System.nanoTime();
-        cRenderer = renderer;
-        cState = st;
-        cCamera = cam;
-        cNs = now;
-        if (active) {
-            double dx = st.x - ox, dz = st.z - oz;
-            if (dx * dx + dz * dz <= 9.0 && Math.abs(st.y - oy) <= 2.0) {
-                ghostRenderer = renderer;
-                ghostState = st;
-                ghostCamera = cam;
-                lastRealNs = now;
+    // ostatnie widziane stany graczy (żeby ciało dało się pokazać, nawet gdy serwer usunął gracza natychmiast po śmierci)
+    private static final int SN = 16;
+    private static final Object[] SR = new Object[SN];
+    private static final LivingEntityRenderState[] SS = new LivingEntityRenderState[SN];
+    private static final CameraRenderState[] SC = new CameraRenderState[SN];
+    private static final long[] SNS = new long[SN];
+    private static final double[] SNX = new double[SN], SNY = new double[SN], SNZ = new double[SN];
+
+    private static void record(Object renderer, LivingEntityRenderState st, CameraRenderState cam, long now) {
+        int slot = -1, oldest = 0;
+        long oldestNs = Long.MAX_VALUE;
+        for (int i = 0; i < SN; i++) {
+            if (SS[i] != null && now - SNS[i] < 1_000_000_000L
+                    && Math.abs(SNX[i] - st.x) < 1.5 && Math.abs(SNZ[i] - st.z) < 1.5 && Math.abs(SNY[i] - st.y) < 2.0) {
+                slot = i;
+                break;
             }
+            if (SNS[i] < oldestNs) {
+                oldestNs = SNS[i];
+                oldest = i;
+            }
+        }
+        if (slot < 0) slot = oldest;
+        SR[slot] = renderer;
+        SS[slot] = st;
+        SC[slot] = cam;
+        SNS[slot] = now;
+        SNX[slot] = st.x;
+        SNY[slot] = st.y;
+        SNZ[slot] = st.z;
+    }
+
+    /** Wołane z mixina dla każdego rysowanego bytu żywego (gracze są zapamiętywane) przed jego rysowaniem. */
+    public static void observe(Object renderer, LivingEntityRenderState st, CameraRenderState cam) {
+        if (ghostRendering) return;
+        long now = System.nanoTime();
+        if (st instanceof PlayerEntityRenderState) record(renderer, st, cam, now);
+        if (!active || Math.abs(st.y - oy) > 2.0) return;
+        double dx = st.x - ox, dz = st.z - oz;
+        double d2 = dx * dx + dz * dz;
+        if (st.deathTime > 0f && d2 <= 9.0) {          // prawdziwe, umierające ciało nadal jest w świecie
+            ghostRenderer = renderer;
+            ghostState = st;
+            ghostCamera = cam;
+            lastRealNs = now;
+        } else if (d2 <= 0.36) {                       // ten gracz jeszcze żyje / jest rysowany
+            lastRealNs = now;
         }
     }
 
+    /** Wybiera zapamiętany stan gracza najbliżej miejsca zabicia. */
     private static void adoptCandidate() {
         ghostRenderer = null;
         ghostState = null;
         ghostCamera = null;
         ghostFailed = false;
-        lastRealNs = System.nanoTime();
-        if (cState == null || System.nanoTime() - cNs > 3_000_000_000L) return;
-        double dx = cState.x - ox, dz = cState.z - oz;
-        if (dx * dx + dz * dz > 9.0 || Math.abs(cState.y - oy) > 2.0) return;
-        ghostRenderer = cRenderer;
-        ghostState = cState;
-        ghostCamera = cCamera;
-        lastRealNs = cNs;
+        long now = System.nanoTime();
+        lastRealNs = now;
+        int best = -1;
+        for (int i = 0; i < SN; i++) {
+            if (SS[i] == null || now - SNS[i] > 5_000_000_000L) continue;
+            if (SS[i].x != SNX[i] || SS[i].z != SNZ[i]) continue;             // stan został nadpisany przez innego gracza
+            double dx = SNX[i] - ox, dz = SNZ[i] - oz;
+            if (dx * dx + dz * dz > 9.0 || Math.abs(SNY[i] - oy) > 2.0) continue;
+            if (best < 0 || SNS[i] > SNS[best]) best = i;
+        }
+        if (best < 0) return;
+        ghostRenderer = SR[best];
+        ghostState = SS[best];
+        ghostCamera = SC[best];
+        lastRealNs = SNS[best];
     }
 
     /** Gdy prawdziwy byt już nie jest rysowany (serwer go usunął), rysujemy jego ostatni stan sami. */
