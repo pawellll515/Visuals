@@ -31,6 +31,10 @@ public abstract class LivingEntityRendererMixin {
             state.deathTime = 0f;
             KillCrystals.hideLabel(state);
             KillCrystals.markState(state);
+            if (KillCrystals.fading()) {                         // gra użyje przezroczystej warstwy jak dla niewidzialnych
+                state.invisible = true;
+                state.invisibleToPlayer = false;
+            }
             KillCrystals.applyLimbs(state);
             if (KillCrystals.bodyCalm()) state.hurt = false;     // bez czerwonego błysku przez cały czas rozpływania
         }
