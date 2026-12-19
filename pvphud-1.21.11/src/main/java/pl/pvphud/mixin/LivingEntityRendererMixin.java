@@ -30,6 +30,7 @@ public abstract class LivingEntityRendererMixin {
         if (KillCrystals.applyBody(state.deathTime, state.x, state.y, state.z, matrices)) {
             state.deathTime = 0f;
             KillCrystals.hideLabel(state);
+            KillCrystals.markState(state);
             KillCrystals.applyLimbs(state);
             if (KillCrystals.bodyCalm()) state.hurt = false;     // bez czerwonego błysku przez cały czas rozpływania
         }
