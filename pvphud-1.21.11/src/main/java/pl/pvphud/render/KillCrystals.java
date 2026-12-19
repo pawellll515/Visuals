@@ -167,6 +167,7 @@ public final class KillCrystals {
         bodyAlpha = alphaAt(t);
         bodyHide = bodyAlpha < 0.995f && (bodyAlpha <= 0.02f || RNG.nextFloat() > (float) Math.pow(bodyAlpha, 0.7));
         float u = smooth(t / 0.5f);                                          // płynne wznoszenie
+        bodyU = u;
         float bob = 0.07f * (float) Math.sin(t * 1.5f) * u;
         limbPh = t * 1.6f;
         limbAm = u * (0.8f + 0.25f * (float) Math.sin(t * 0.8f));
@@ -199,7 +200,12 @@ public final class KillCrystals {
     private static boolean bodyHide;
     private static float bodyAlpha = 1f;
     private static float bodyT;
-    private static float limbPh, limbAm;
+    private static float limbPh, limbAm, bodyU;
+
+    /** Dla BipedFloatMixin: czy właśnie rysowane jest ciało z efektu (w tej chwili ustawiane są kąty modelu). */
+    public static boolean floating() { return bodyPushed; }
+    public static float floatTime() { return bodyT; }
+    public static float floatStrength() { return bodyU; }
 
     private static java.lang.reflect.Field[] labelFields;
     private static java.lang.reflect.Field limbA, limbB;
