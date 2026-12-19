@@ -198,6 +198,7 @@ public final class KillCrystals {
     // ---------------- ciało zostaje w świecie + rozpływanie ----------------
 
     private static boolean bodyHide;
+    private static boolean resubmitting;
     private static float bodyAlpha = 1f;
     private static float bodyT;
     private static float limbPh, limbAm, bodyU;
@@ -397,15 +398,32 @@ public final class KillCrystals {
         }
     }
 
+    /** Czy ciało jest już w fazie zanikania (mixin wtedy każe grze użyć własnej, przezroczystej warstwy jak dla niewidzialnych). */
+    public static boolean fading() {
+        return bodyPushed && bodyAlpha < 0.995f;
+    }
+
     /**
-     * Rozpływanie ciała: im dalej w efekcie, tym częściej ciało (i zbroja) "mruga" i nie jest rysowane w danej klatce,
-     * aż zniknie całkiem. Nie używamy przezroczystych warstw, bo na niektórych modelach robiły czarną plamę.
-     * Wołane z ArmorTint (oba mixiny kolejki). @return true = oryginał ma być anulowany.
+     * Zanikanie ciała: gra rysuje ciało "niewidzialnego" gracza przezroczystą warstwą ze stałym, słabym alfa.
+     * Podmieniamy to alfa na malejące (wołane z ArmorTint, oba mixiny kolejki). Zbroja ma własne, nieprzezroczyste
+     * warstwy, więc ona znika przez mruganie. @return true = oryginał ma być anulowany.
      */
     public static <S> boolean fade(RenderCommandQueue queue, Model<? super S> model, S state, MatrixStack matrices,
                                    RenderLayer layer, int light, int overlay, int color, Sprite sprite, int outline,
                                    ModelCommandRenderer.CrumblingOverlayCommand crumbling) {
-        return bodyPushed && bodyHide;
+        if (!bodyPushed || resubmitting || bodyAlpha >= 0.995f) return false;
+        if (bodyAlpha <= 0.02f) return true;
+        if (((color >>> 24) & 0xFF) < 0xFF) {                 // ciało: tint z alfa od gry
+            int c = ((int) (bodyAlpha * 255f) << 24) | (color & 0xFFFFFF);
+            resubmitting = true;
+            try {
+                queue.submitModel(model, state, matrices, layer, light, overlay, c, sprite, outline, crumbling);
+            } finally {
+                resubmitting = false;
+            }
+            return true;
+        }
+        return bodyHide;                                      // zbroja i reszta: mruganie
     }
 
     // ---------------- piksele rozpadającego się ciała ----------------
