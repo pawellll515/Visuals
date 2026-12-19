@@ -25,12 +25,12 @@ public abstract class BipedFloatMixin {
     @Inject(method = "setAngles(Lnet/minecraft/client/render/entity/state/BipedEntityRenderState;)V",
             at = @At("TAIL"), require = 0)
     private void pvphud$float(BipedEntityRenderState state, CallbackInfo ci) {
-        if (!KillCrystals.floating()) return;
+        if (!KillCrystals.isMarked(state)) return;
         float t = KillCrystals.floatTime();
         float u = KillCrystals.floatStrength();
         // prawa strona: ujemny roll = na zewnątrz, lewa: dodatni
-        float ra = 0.75f + 0.45f * (float) Math.sin(t * 1.3f);
-        float la = 0.75f + 0.45f * (float) Math.sin(t * 1.1f + 1.7f);
+        float ra = 0.9f + 0.5f * (float) Math.sin(t * 1.3f);
+        float la = 0.9f + 0.5f * (float) Math.sin(t * 1.1f + 1.7f);
         float rl = 0.25f + 0.2f * (float) Math.sin(t * 1.2f + 2.1f);
         float ll = 0.25f + 0.2f * (float) Math.sin(t * 1.0f + 0.6f);
         rightArm.roll -= u * ra;
