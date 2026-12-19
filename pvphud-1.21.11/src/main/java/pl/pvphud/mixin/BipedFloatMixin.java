@@ -28,15 +28,15 @@ public abstract class BipedFloatMixin {
         if (!KillCrystals.isMarked(state)) return;
         float t = KillCrystals.floatTime();
         float u = KillCrystals.floatStrength();
-        // prawa strona: ujemny roll = na zewnątrz, lewa: dodatni
+        // w tym modelu prawa strona: dodatni roll = na zewnątrz, lewa: ujemny
         float ra = 0.9f + 0.5f * (float) Math.sin(t * 1.3f);
         float la = 0.9f + 0.5f * (float) Math.sin(t * 1.1f + 1.7f);
         float rl = 0.25f + 0.2f * (float) Math.sin(t * 1.2f + 2.1f);
         float ll = 0.25f + 0.2f * (float) Math.sin(t * 1.0f + 0.6f);
-        rightArm.roll -= u * ra;
-        leftArm.roll += u * la;
-        rightLeg.roll -= u * rl;
-        leftLeg.roll += u * ll;
+        rightArm.roll += u * ra;
+        leftArm.roll -= u * la;
+        rightLeg.roll += u * rl;
+        leftLeg.roll -= u * ll;
         rightArm.pitch += u * 0.4f * (float) Math.sin(t * 0.9f + 0.4f);
         leftArm.pitch += u * 0.4f * (float) Math.sin(t * 0.8f + 2.5f);
     }
