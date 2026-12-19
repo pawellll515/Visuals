@@ -6,7 +6,6 @@
     "HeldItemRendererMixin",
     "CrosshairMixin",
     "LivingEntityRendererMixin",
-    "ClientWorldMixin",
     "ArmorTintBatchingMixin",
     "ArmorTintOrderedMixin"
   ],
