@@ -285,7 +285,16 @@ public final class KillCrystals {
     private static float emitAcc;
     private static long lastNs;
 
-    private static void spawnPixel(float u) {
+    /** Kolor kryształu, który właśnie strzela w ciało (po ostatnim strzale zostaje kolor ostatniego). */
+    private static int firingColor(float t) {
+        for (int i = 0; i < N; i++) {
+            float s0 = T_LASER_START + FIRE_OFF[i];
+            if (t >= s0 && t < s0 + FIRE_LEN[i]) return COLORS[i];
+        }
+        return t < T_LASER_START ? COLORS[FIRE_ORDER[0]] : COLORS[FIRE_ORDER[N - 1]];
+    }
+
+    private static void spawnPixel(float u, float t) {
         if (pn >= MAXP) return;
         int i = pn++;
         double a = RNG.nextDouble() * Math.PI * 2;
@@ -300,7 +309,11 @@ public final class KillCrystals {
         PVY[i] = 0.25f + RNG.nextFloat() * 0.7f;
         PMAX[i] = PLIFE[i] = 0.8f + RNG.nextFloat() * 0.9f;
         PSIZE[i] = 0.02f + RNG.nextFloat() * 0.03f;
-        PCOL[i] = RNG.nextFloat() < 0.25f ? 0xDDEEFF : mix(COLORS[RNG.nextInt(N)], 0xFFFFFF, 0.5f);
+        int base = firingColor(t);
+        float r3 = RNG.nextFloat();
+        if (r3 < 0.3f) base = mix(base, 0x000000, 0.25f + RNG.nextFloat() * 0.3f);          // ciemniejsze
+        else if (r3 < 0.6f) base = mix(base, 0xFFFFFF, 0.3f + RNG.nextFloat() * 0.3f);      // jaśniejsze
+        PCOL[i] = base;
     }
 
     private static void stepPixels(float t, float dt) {
@@ -309,7 +322,7 @@ public final class KillCrystals {
             emitAcc += (40f + 150f * (float) Math.sin(Math.PI * u)) * dt;
             while (emitAcc >= 1f && pn < MAXP) {
                 emitAcc -= 1f;
-                spawnPixel(u);
+                spawnPixel(u, t);
             }
             if (pn >= MAXP) emitAcc = 0f;
         }
