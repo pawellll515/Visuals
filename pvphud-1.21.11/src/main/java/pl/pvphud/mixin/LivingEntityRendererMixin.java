@@ -25,10 +25,12 @@ public abstract class LivingEntityRendererMixin {
     @Inject(method = RENDER, at = @At("HEAD"), require = 0)
     private void pvphud$begin(LivingEntityRenderState state, MatrixStack matrices,
                               OrderedRenderCommandQueue queue, CameraRenderState camera, CallbackInfo ci) {
-        if (state.deathTime > 0f) KillCrystals.observe(this, state, camera);
+        KillCrystals.observe(this, state, camera);
         // zabity przez nas gracz: unosi się bez przechyłu śmierci (efekt kryształów)
         if (KillCrystals.applyBody(state.deathTime, state.x, state.y, state.z, matrices)) {
             state.deathTime = 0f;
+            state.limbFrequency = KillCrystals.limbPhase();
+            state.limbAmplitudeMultiplier = KillCrystals.limbAmp();
             if (KillCrystals.bodyCalm()) state.hurt = false;     // bez czerwonego błysku przez cały czas rozpływania
         }
         HitColor.beginEntity(state.hurt);
