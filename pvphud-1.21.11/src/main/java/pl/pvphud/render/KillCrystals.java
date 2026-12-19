@@ -13,8 +13,10 @@ import net.minecraft.client.render.command.ModelCommandRenderer;
 import net.minecraft.client.render.command.RenderCommandQueue;
 import net.minecraft.client.texture.Sprite;
 import net.minecraft.client.util.math.MatrixStack;
-import net.minecraft.entity.Entity;
-import net.minecraft.entity.player.PlayerEntity;
+import net.minecraft.client.render.command.OrderedRenderCommandQueue;
+import net.minecraft.client.render.entity.LivingEntityRenderer;
+import net.minecraft.client.render.entity.state.LivingEntityRenderState;
+import net.minecraft.client.render.state.CameraRenderState;
 import pl.pvphud.hud.ArmorLayers;
 import net.minecraft.util.math.RotationAxis;
 import net.minecraft.util.math.Vec3d;
@@ -22,14 +24,13 @@ import org.joml.Matrix4f;
 import org.joml.Vector3f;
 
 import java.util.Random;
-import java.util.UUID;
 
 /**
  * Efekt zabójstwa: 6 kryształów 3D przylatuje z nieba, ustawia się w półkole nad zabitym graczem i strzela w niego
  * laserami. Po chwili kryształy odlatują w niebo, coraz szybciej (bez teleportacji).
  *
  * Etap 1: kryształy, lasery, przylot i odlot. Etap 2: uniesienie ciała bez przechyłu śmierci.
- * Etap 3: ciało zostaje w świecie (blokujemy jego usunięcie po ~1 s), stopniowo robi się przezroczyste i rozpada się
+ * Etap 3: ciało zostaje w świecie (po usunięciu przez serwer rysujemy jego ostatni stan), stopniowo robi się przezroczyste i rozpada się
  * na lecące w górę piksele.
  */
 public final class KillCrystals {
@@ -95,10 +96,10 @@ public final class KillCrystals {
     public static void start(Vec3d feet) {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (feet == null || mc.world == null) return;
-        release();                                   // poprzednie ciało (jeśli jeszcze wisi)
         if (!registered) {
             registered = true;
             WorldRenderEvents.AFTER_ENTITIES.register(KillCrystals::render);
+            WorldRenderEvents.BEFORE_ENTITIES.register(KillCrystals::renderGhost);
         }
         ox = feet.x;
         oy = feet.y;
@@ -138,7 +139,7 @@ public final class KillCrystals {
         pn = 0;
         bodyAlpha = 1f;
         active = true;
-        findVictim(mc);
+        adoptCandidate();
     }
 
     // ---------------- ciało zabitego (wołane z mixina renderera gracza) ----------------
@@ -152,9 +153,12 @@ public final class KillCrystals {
      */
     public static boolean applyBody(float deathTime, double x, double y, double z, MatrixStack ms) {
         bodyPushed = false;
-        if (!active || deathTime <= 0f) return false;
-        double dx = x - ox, dz = z - oz, dy = y - oy;
-        if (dx * dx + dz * dz > 9.0 || Math.abs(dy) > 2.0) return false;     // to nie ten gracz
+        if (!active) return false;
+        if (!ghostRendering) {
+            if (deathTime <= 0f) return false;
+            double dx = x - ox, dz = z - oz, dy = y - oy;
+            if (dx * dx + dz * dz > 9.0 || Math.abs(dy) > 2.0) return false;     // to nie ten gracz
+        }
         float t = (System.nanoTime() - startNs) / 1.0e9f;
         bodyT = t;
         bodyAlpha = alphaAt(t);
@@ -185,10 +189,6 @@ public final class KillCrystals {
 
     // ---------------- ciało zostaje w świecie + rozpływanie ----------------
 
-    private static int heldId = -1;
-    private static UUID heldUuid;
-    private static boolean removalBlocked;     // serwer próbował usunąć ciało, a my to wstrzymaliśmy
-    private static boolean releasing;
     private static boolean resubmitting;
     private static float bodyAlpha = 1f;
     private static float bodyT;
@@ -198,57 +198,72 @@ public final class KillCrystals {
         return 1f - smooth(u);
     }
 
-    /** Szuka martwego gracza w pobliżu miejsca zabicia i zapamiętuje go. */
-    private static void findVictim(MinecraftClient mc) {
-        if (heldId >= 0 || mc.world == null) return;
-        PlayerEntity best = null;
-        double bd = 9.0;
-        for (PlayerEntity p : mc.world.getPlayers()) {
-            if (p == mc.player) continue;
-            if (!(p.isDead() || p.getHealth() <= 0f || p.deathTime > 0)) continue;
-            double dx = p.getX() - ox, dz = p.getZ() - oz;
-            double d = dx * dx + dz * dz;
-            if (d < bd && Math.abs(p.getY() - oy) < 2.0) {
-                bd = d;
-                best = p;
+    // ---------------- duch ciała: rysujemy zapamiętany stan renderu, gdy serwer już usunął gracza ----------------
+
+    private static Object cRenderer, ghostRenderer;
+    private static LivingEntityRenderState cState, ghostState;
+    private static CameraRenderState cCamera, ghostCamera;
+    private static long cNs, lastRealNs;
+    private static boolean ghostRendering;
+    private static boolean ghostFailed;
+
+    /** Wołane z mixina dla każdego umierającego bytu przed jego rysowaniem. */
+    public static void observe(Object renderer, LivingEntityRenderState st, CameraRenderState cam) {
+        if (ghostRendering || st.deathTime <= 0f) return;
+        long now = System.nanoTime();
+        cRenderer = renderer;
+        cState = st;
+        cCamera = cam;
+        cNs = now;
+        if (active) {
+            double dx = st.x - ox, dz = st.z - oz;
+            if (dx * dx + dz * dz <= 9.0 && Math.abs(st.y - oy) <= 2.0) {
+                ghostRenderer = renderer;
+                ghostState = st;
+                ghostCamera = cam;
+                lastRealNs = now;
             }
         }
-        if (best != null) {
-            heldId = best.getId();
-            heldUuid = best.getUuid();
+    }
+
+    private static void adoptCandidate() {
+        ghostRenderer = null;
+        ghostState = null;
+        ghostCamera = null;
+        ghostFailed = false;
+        lastRealNs = System.nanoTime();
+        if (cState == null || System.nanoTime() - cNs > 3_000_000_000L) return;
+        double dx = cState.x - ox, dz = cState.z - oz;
+        if (dx * dx + dz * dz > 9.0 || Math.abs(cState.y - oy) > 2.0) return;
+        ghostRenderer = cRenderer;
+        ghostState = cState;
+        ghostCamera = cCamera;
+        lastRealNs = cNs;
+    }
+
+    /** Gdy prawdziwy byt już nie jest rysowany (serwer go usunął), rysujemy jego ostatni stan sami. */
+    @SuppressWarnings({"rawtypes", "unchecked"})
+    private static void renderGhost(WorldRenderContext ctx) {
+        if (!active || ghostFailed || ghostRenderer == null || ghostState == null || ghostCamera == null) return;
+        long now = System.nanoTime();
+        if ((now - startNs) / 1.0e9f >= T_RELEASE || now - lastRealNs < 80_000_000L) return;
+        MinecraftClient mc = MinecraftClient.getInstance();
+        MatrixStack ms = ctx.matrices();
+        OrderedRenderCommandQueue q = ctx.commandQueue();
+        if (ms == null || q == null || mc.gameRenderer == null || mc.gameRenderer.getCamera() == null) return;
+        Vec3d cam = mc.gameRenderer.getCamera().getCameraPos();
+        ghostRendering = true;
+        ms.push();
+        try {
+            ms.translate(ghostState.x - cam.x, ghostState.y - cam.y, ghostState.z - cam.z);
+            ((LivingEntityRenderer) ghostRenderer).render(ghostState, ms, q, ghostCamera);
+        } catch (Throwable th) {
+            ghostFailed = true;
+            System.err.println("[PvpHUD] duch ciala: " + th);
+        } finally {
+            ms.pop();
+            ghostRendering = false;
         }
-    }
-
-    /** Wołane z ClientWorldMixin: true = nie usuwaj tego bytu z klienta (jeszcze). */
-    public static boolean holdRemoval(int id) {
-        if (!active || releasing || heldId < 0 || id != heldId) return false;
-        if ((System.nanoTime() - startNs) / 1.0e9f >= T_RELEASE) return false;
-        removalBlocked = true;
-        return true;
-    }
-
-    /** Wołane z ClientWorldMixin przy dodawaniu bytu: ten sam gracz odrodził się, więc stare ciało musi zniknąć od razu. */
-    public static void onEntityAdded(UUID uuid) {
-        if (heldUuid != null && heldUuid.equals(uuid)) release();
-    }
-
-    /** Naprawdę usuwa wstrzymane ciało (jeśli serwer chciał je usunąć) i czyści stan. */
-    private static void release() {
-        if (removalBlocked && heldId >= 0) {
-            MinecraftClient mc = MinecraftClient.getInstance();
-            if (mc.world != null) {
-                releasing = true;
-                try {
-                    mc.world.removeEntity(heldId, Entity.RemovalReason.DISCARDED);
-                } catch (Throwable ignored) {
-                } finally {
-                    releasing = false;
-                }
-            }
-        }
-        heldId = -1;
-        heldUuid = null;
-        removalBlocked = false;
     }
 
     /**
@@ -385,20 +400,14 @@ public final class KillCrystals {
         MinecraftClient mc = MinecraftClient.getInstance();
         if (mc.world == null) {
             active = false;
-            heldId = -1;
-            heldUuid = null;
-            removalBlocked = false;
             return;
         }
         long now = System.nanoTime();
         float t = (now - startNs) / 1.0e9f;
         float dt = lastNs == 0L ? 0f : Math.min(0.1f, (now - lastNs) / 1.0e9f);
         lastNs = now;
-        if (heldId < 0 && t < 1.0f) findVictim(mc);
-        if (t >= T_RELEASE && heldId >= 0) release();
         if (t > T_TOTAL) {
             active = false;
-            release();
             return;
         }
         stepPixels(t, dt);
