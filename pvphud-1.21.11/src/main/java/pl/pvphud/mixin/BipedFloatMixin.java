@@ -1,0 +1,43 @@
+package pl.pvphud.mixin;
+
+import net.minecraft.client.model.ModelPart;
+import net.minecraft.client.render.entity.model.BipedEntityModel;
+import net.minecraft.client.render.entity.state.BipedEntityRenderState;
+import org.spongepowered.asm.mixin.Final;
+import org.spongepowered.asm.mixin.Mixin;
+import org.spongepowered.asm.mixin.Shadow;
+import org.spongepowered.asm.mixin.injection.At;
+import org.spongepowered.asm.mixin.injection.Inject;
+import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
+import pl.pvphud.render.KillCrystals;
+
+/**
+ * Efekt kryształów: ręce i nogi unoszącego się ciała latają luźno na boki ("zero grawitacji").
+ * Działa po ustawieniu kątów modelu (koniec setAngles), więc rękawy i spodnie, które kopiują transformacje, też to biorą.
+ */
+@Mixin(BipedEntityModel.class)
+public abstract class BipedFloatMixin {
+    @Shadow @Final public ModelPart rightArm;
+    @Shadow @Final public ModelPart leftArm;
+    @Shadow @Final public ModelPart rightLeg;
+    @Shadow @Final public ModelPart leftLeg;
+
+    @Inject(method = "setAngles(Lnet/minecraft/client/render/entity/state/BipedEntityRenderState;)V",
+            at = @At("TAIL"), require = 0)
+    private void pvphud$float(BipedEntityRenderState state, CallbackInfo ci) {
+        if (!KillCrystals.floating()) return;
+        float t = KillCrystals.floatTime();
+        float u = KillCrystals.floatStrength();
+        // prawa strona: ujemny roll = na zewnątrz, lewa: dodatni
+        float ra = 0.75f + 0.45f * (float) Math.sin(t * 1.3f);
+        float la = 0.75f + 0.45f * (float) Math.sin(t * 1.1f + 1.7f);
+        float rl = 0.25f + 0.2f * (float) Math.sin(t * 1.2f + 2.1f);
+        float ll = 0.25f + 0.2f * (float) Math.sin(t * 1.0f + 0.6f);
+        rightArm.roll -= u * ra;
+        leftArm.roll += u * la;
+        rightLeg.roll -= u * rl;
+        leftLeg.roll += u * ll;
+        rightArm.pitch += u * 0.4f * (float) Math.sin(t * 0.9f + 0.4f);
+        leftArm.pitch += u * 0.4f * (float) Math.sin(t * 0.8f + 2.5f);
+    }
+}
