@@ -15,7 +15,9 @@ import net.minecraft.client.texture.Sprite;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.client.render.command.OrderedRenderCommandQueue;
 import net.minecraft.client.render.entity.LivingEntityRenderer;
+import net.minecraft.client.render.entity.state.EntityRenderState;
 import net.minecraft.client.render.entity.state.LivingEntityRenderState;
+import net.minecraft.text.Text;
 import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
 import net.minecraft.client.render.state.CameraRenderState;
 import pl.pvphud.hud.ArmorLayers;
@@ -163,10 +165,11 @@ public final class KillCrystals {
         float t = (System.nanoTime() - startNs) / 1.0e9f;
         bodyT = t;
         bodyAlpha = alphaAt(t);
+        bodyHide = bodyAlpha < 0.995f && (bodyAlpha <= 0.02f || RNG.nextFloat() > (float) Math.pow(bodyAlpha, 0.7));
         float u = smooth(t / 0.5f);                                          // płynne wznoszenie
         float bob = 0.07f * (float) Math.sin(t * 1.5f) * u;
         limbPh = t * 1.1f;
-        limbAm = u * (0.22f + 0.1f * (float) Math.sin(t * 0.8f));
+        limbAm = u * (0.45f + 0.2f * (float) Math.sin(t * 0.8f));
         ms.push();
         bodyPushed = true;
         ms.translate(0.0, LIFT * u + bob, 0.0);
@@ -193,10 +196,70 @@ public final class KillCrystals {
 
     // ---------------- ciało zostaje w świecie + rozpływanie ----------------
 
-    private static boolean resubmitting;
+    private static boolean bodyHide;
     private static float bodyAlpha = 1f;
     private static float bodyT;
     private static float limbPh, limbAm;
+
+    private static java.lang.reflect.Field[] labelFields;
+    private static java.lang.reflect.Field limbA, limbB;
+    private static boolean limbInit;
+
+    /** Usuwa nick nad ciałem (pola typu Text w stanie renderu bytu - bez zgadywania nazw). */
+    public static void hideLabel(EntityRenderState st) {
+        try {
+            if (labelFields == null) {
+                java.util.ArrayList<java.lang.reflect.Field> l = new java.util.ArrayList<>();
+                for (java.lang.reflect.Field f : EntityRenderState.class.getDeclaredFields()) {
+                    if (f.getType() == Text.class && !java.lang.reflect.Modifier.isStatic(f.getModifiers())
+                            && !java.lang.reflect.Modifier.isFinal(f.getModifiers())) {
+                        f.setAccessible(true);
+                        l.add(f);
+                    }
+                }
+                labelFields = l.toArray(new java.lang.reflect.Field[0]);
+            }
+            for (java.lang.reflect.Field f : labelFields) f.set(st, null);
+        } catch (Throwable ignored) {
+        }
+    }
+
+    /**
+     * Ustawia machanie kończynami. Pola faza/amplituda są dwoma floatami zaraz po deathTime w LivingEntityRenderState;
+     * znajdujemy je po położeniu (nazwy różnią się między wersjami) i sprawdzamy, że oba mają domyślnie 0.
+     */
+    public static void applyLimbs(LivingEntityRenderState st) {
+        try {
+            if (!limbInit) {
+                limbInit = true;
+                LivingEntityRenderState probe = new LivingEntityRenderState();
+                probe.deathTime = 1234.5f;
+                java.util.ArrayList<java.lang.reflect.Field> fl = new java.util.ArrayList<>();
+                for (java.lang.reflect.Field f : LivingEntityRenderState.class.getDeclaredFields()) {
+                    if (f.getType() == float.class && !java.lang.reflect.Modifier.isStatic(f.getModifiers())
+                            && !java.lang.reflect.Modifier.isFinal(f.getModifiers())) {
+                        f.setAccessible(true);
+                        fl.add(f);
+                    }
+                }
+                int d = -1;
+                for (int i = 0; i < fl.size(); i++) if (fl.get(i).getFloat(probe) == 1234.5f) d = i;
+                if (d >= 0 && d + 2 < fl.size()) {
+                    LivingEntityRenderState fresh = new LivingEntityRenderState();
+                    if (fl.get(d + 1).getFloat(fresh) == 0f && fl.get(d + 2).getFloat(fresh) == 0f) {
+                        limbA = fl.get(d + 1);
+                        limbB = fl.get(d + 2);
+                    }
+                }
+                System.out.println("[PvpHUD] kończyny: " + (limbA != null));
+            }
+            if (limbA != null) {
+                limbA.setFloat(st, limbPh);
+                limbB.setFloat(st, limbAm);
+            }
+        } catch (Throwable ignored) {
+        }
+    }
 
     /** Faza i amplituda machania kończynami: luźne, powolne ruchy jak w stanie nieważkości. */
     public static float limbPhase() { return limbPh; }
@@ -215,6 +278,7 @@ public final class KillCrystals {
     private static long lastRealNs;
     private static boolean ghostRendering;
     private static boolean ghostFailed;
+    private static boolean ghostShown;
 
     // ostatnie widziane stany graczy (żeby ciało dało się pokazać, nawet gdy serwer usunął gracza natychmiast po śmierci)
     private static final int SN = 16;
@@ -261,8 +325,9 @@ public final class KillCrystals {
             ghostState = st;
             ghostCamera = cam;
             lastRealNs = now;
-        } else if (d2 <= 0.36) {                       // ten gracz jeszcze żyje / jest rysowany
+        } else if (d2 <= 1.0) {                        // ktoś żywy stoi na miejscu ciała
             lastRealNs = now;
+            if (ghostShown) ghostFailed = true;        // odrodzony gracz (natychmiastowy respawn): ciało znika
         }
     }
 
@@ -272,6 +337,7 @@ public final class KillCrystals {
         ghostState = null;
         ghostCamera = null;
         ghostFailed = false;
+        ghostShown = false;
         long now = System.nanoTime();
         lastRealNs = now;
         int best = -1;
@@ -301,6 +367,7 @@ public final class KillCrystals {
         if (ms == null || q == null || mc.gameRenderer == null || mc.gameRenderer.getCamera() == null) return;
         Vec3d cam = mc.gameRenderer.getCamera().getCameraPos();
         ghostRendering = true;
+        ghostShown = true;
         ms.push();
         try {
             ms.translate(ghostState.x - cam.x, ghostState.y - cam.y, ghostState.z - cam.z);
@@ -315,26 +382,14 @@ public final class KillCrystals {
     }
 
     /**
-     * Przezroczystość ciała i jego ubrań: podmienia wywołanie submitModel na wersję z warstwą translucent i
-     * malejącym alfa. Wołane z ArmorTint (oba mixiny kolejki). @return true = oryginał ma być anulowany.
+     * Rozpływanie ciała: im dalej w efekcie, tym częściej ciało (i zbroja) "mruga" i nie jest rysowane w danej klatce,
+     * aż zniknie całkiem. Nie używamy przezroczystych warstw, bo na niektórych modelach robiły czarną plamę.
+     * Wołane z ArmorTint (oba mixiny kolejki). @return true = oryginał ma być anulowany.
      */
     public static <S> boolean fade(RenderCommandQueue queue, Model<? super S> model, S state, MatrixStack matrices,
                                    RenderLayer layer, int light, int overlay, int color, Sprite sprite, int outline,
                                    ModelCommandRenderer.CrumblingOverlayCommand crumbling) {
-        if (!bodyPushed || resubmitting || bodyAlpha >= 0.995f) return false;
-        if (bodyAlpha <= 0.02f) return true;
-        // błysk zaklęć nie ma przezroczystego odpowiednika - znika od razu, żeby nie zostać po ciele
-        if (String.valueOf(layer).toLowerCase().contains("glint")) return true;
-        RenderLayer tr = ArmorLayers.translucent(layer);
-        if (tr == null) return bodyAlpha < 0.5f;       // nie da się zrobić przezroczyście: zniknie w połowie
-        int c = ((int) (bodyAlpha * 255f) << 24) | (color & 0xFFFFFF);
-        resubmitting = true;
-        try {
-            queue.submitModel(model, state, matrices, tr, light, overlay, c, sprite, outline, crumbling);
-        } finally {
-            resubmitting = false;
-        }
-        return true;
+        return bodyPushed && bodyHide;
     }
 
     // ---------------- piksele rozpadającego się ciała ----------------
