@@ -168,8 +168,8 @@ public final class KillCrystals {
         bodyHide = bodyAlpha < 0.995f && (bodyAlpha <= 0.02f || RNG.nextFloat() > (float) Math.pow(bodyAlpha, 0.7));
         float u = smooth(t / 0.5f);                                          // płynne wznoszenie
         float bob = 0.07f * (float) Math.sin(t * 1.5f) * u;
-        limbPh = t * 1.1f;
-        limbAm = u * (0.45f + 0.2f * (float) Math.sin(t * 0.8f));
+        limbPh = t * 1.6f;
+        limbAm = u * (0.8f + 0.25f * (float) Math.sin(t * 0.8f));
         ms.push();
         bodyPushed = true;
         ms.translate(0.0, LIFT * u + bob, 0.0);
