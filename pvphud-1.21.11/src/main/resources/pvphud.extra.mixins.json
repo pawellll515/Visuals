@@ -6,6 +6,7 @@
     "HeldItemRendererMixin",
     "CrosshairMixin",
     "LivingEntityRendererMixin",
+    "BipedFloatMixin",
     "ArmorTintBatchingMixin",
     "ArmorTintOrderedMixin"
   ],
