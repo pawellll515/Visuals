@@ -15,7 +15,12 @@ import net.minecraft.client.texture.Sprite;
 import net.minecraft.client.util.math.MatrixStack;
 import net.minecraft.client.render.command.OrderedRenderCommandQueue;
 import net.minecraft.client.render.entity.LivingEntityRenderer;
+import net.minecraft.client.render.entity.model.BipedEntityModel;
+import net.minecraft.client.render.entity.state.ArmedEntityRenderState;
+import net.minecraft.client.render.entity.state.BipedEntityRenderState;
 import net.minecraft.client.render.entity.state.EntityRenderState;
+import net.minecraft.entity.EntityPose;
+import net.minecraft.item.ItemStack;
 import net.minecraft.client.render.entity.state.LivingEntityRenderState;
 import net.minecraft.text.Text;
 import net.minecraft.client.render.entity.state.PlayerEntityRenderState;
@@ -181,6 +186,59 @@ public final class KillCrystals {
         ms.multiply(RotationAxis.POSITIVE_X.rotationDegrees(u * (-9f + 5f * (float) Math.sin(t * 0.9f))));  // lekko odchylony do tyłu
         ms.translate(0.0, -0.9, 0.0);
         return true;
+    }
+
+    /**
+     * Czysty model zabitego gracza: bez zbroi, elytry, peleryny i przedmiotów (w rękach, na głowie, luneta, strzały,
+     * papuga), zawsze w pozie stojącej (bez lotu na elytrze, pływania, skradania, jazdy) i patrzący prosto przed siebie.
+     */
+    public static void cleanBody(LivingEntityRenderState st) {
+        try {
+            st.pitch = 0f;
+            st.relativeHeadYaw = 0f;
+            st.pose = EntityPose.STANDING;
+            st.flipUpsideDown = false;
+            st.shaking = false;
+            st.usingRiptide = false;
+            st.sleepingDirection = null;
+            st.wearingSkullType = null;
+            st.wearingSkullProfile = null;
+            if (st.headItemRenderState != null) st.headItemRenderState.clear();
+            if (st instanceof ArmedEntityRenderState a) {
+                if (a.rightHandItemState != null) a.rightHandItemState.clear();
+                if (a.leftHandItemState != null) a.leftHandItemState.clear();
+                a.rightHandItem = ItemStack.EMPTY;
+                a.leftHandItem = ItemStack.EMPTY;
+                a.rightArmPose = BipedEntityModel.ArmPose.EMPTY;
+                a.leftArmPose = BipedEntityModel.ArmPose.EMPTY;
+            }
+            if (st instanceof BipedEntityRenderState b) {
+                b.leaningPitch = 0f;
+                b.isGliding = false;
+                b.isSwimming = false;
+                b.isInSneakingPose = false;
+                b.hasVehicle = false;
+                b.isUsingItem = false;
+                b.itemUseTime = 0f;
+                b.crossbowPullTime = 0f;
+                b.equippedHeadStack = ItemStack.EMPTY;
+                b.equippedChestStack = ItemStack.EMPTY;
+                b.equippedLegsStack = ItemStack.EMPTY;
+                b.equippedFeetStack = ItemStack.EMPTY;
+            }
+            if (st instanceof PlayerEntityRenderState p) {
+                p.applyFlyingRotation = false;
+                p.flyingRotation = 0f;
+                p.glidingTicks = 0f;
+                p.capeVisible = false;
+                p.stuckArrowCount = 0;
+                p.stingerCount = 0;
+                p.leftShoulderParrotVariant = null;
+                p.rightShoulderParrotVariant = null;
+                if (p.spyglassState != null) p.spyglassState.clear();
+            }
+        } catch (Throwable ignored) {
+        }
     }
 
     public static void endBody(MatrixStack ms) {
