@@ -149,7 +149,7 @@ public final class KillCube {
 
     // ---------------- render ----------------
 
-    private static final int MAXF = 2200;
+    private static final int MAXF = 2600;
     private static final float[] V = new float[MAXF * 12];
     private static final int[] C = new int[MAXF];
     private static final long[] KEY = new long[MAXF];
@@ -164,6 +164,7 @@ public final class KillCube {
     private static final float[] MOVE_AT = {5.75f, 6.25f, 7.05f, 7.85f, 8.65f, 9.3f, 9.75f, 10.15f, 10.5f, 10.85f};
     private static final float MOVE_TIME = 0.4f;
 
+    private static final int[] RED = {0xD11A1A, 0x9B0F12, 0xF03030};     // kawałki przy odrywaniu
     private static final float[][] DIRS = {{1, 0, 0}, {-1, 0, 0}, {0, 1, 0}, {0, -1, 0}, {0, 0, 1}, {0, 0, -1}};
     // kolory ścian w układzie (z, y, u): prawa, lewa, góra, dół, tył, przód
     private static final int[] STICKER = {0xD8262C, 0xFF8A1E, 0xF4F4F4, 0xFFD92E, 0x2462E0, 0x21B04B};
@@ -307,22 +308,54 @@ public final class KillCube {
         du /= len;
         dz /= len;
         float swing = working ? 0f : 0.7f * (float) Math.sin(t * 11f + side);
-        float arms = working ? 2.0f + (t > T_PINNED ? 0.35f * (float) Math.sin(t * 16f + side) : 0f) : -swing * 0.8f;
-        final int suit = 0x17181D, skin = 0xC89878, shirt = 0xF0F0F0;
-        // nogi (biodro 0.75), tułów, ręce (bark 1.4), głowa
-        part(u, z, du, dz, -0.12f, 0.75f, swing, -0.11f, 0.11f, -0.75f, 0f, -0.11f, 0.11f, suit);
-        part(u, z, du, dz, 0.12f, 0.75f, -swing, -0.11f, 0.11f, -0.75f, 0f, -0.11f, 0.11f, suit);
-        part(u, z, du, dz, 0f, 0.75f, 0f, -0.25f, 0.25f, 0f, 0.72f, -0.13f, 0.13f, suit);
-        part(u, z, du, dz, 0f, 0.75f, 0f, -0.09f, 0.09f, 0.34f, 0.72f, 0.131f, 0.14f, shirt);
-        part(u, z, du, dz, 0f, 0.75f, 0f, -0.035f, 0.035f, 0.32f, 0.66f, 0.141f, 0.15f, 0x9E1B22);
+        // przy wiązaniu: obie ręce wyciągnięte do ofiary, pracują naprzemiennie przy nadgarstku i niżej
+        float tie = t > T_PINNED ? 1f : 0f;
+        float arms = working ? 2.25f : -swing * 0.8f;
+        boolean boss = side > 0f;             // jeden w kapeluszu, drugi łysy z brodą i słuchawką
+        final int suit = boss ? 0x14151A : 0x2B3242, dark = boss ? 0x08090C : 0x1A1F2B;
+        final int skin = boss ? 0xD2A27E : 0xA9754F, shirt = 0xF2F2F2, black = 0x050507;
+        // nogi i buty
         for (int s = -1; s <= 1; s += 2) {
-            float an = working ? arms : arms * s;
-            part(u, z, du, dz, s * 0.36f, 1.42f, an, -0.1f, 0.1f, -0.52f, 0.05f, -0.1f, 0.1f, suit);
-            part(u, z, du, dz, s * 0.36f, 1.42f, an, -0.09f, 0.09f, -0.7f, -0.52f, -0.09f, 0.09f, skin);
+            float leg = swing * -s;
+            part(u, z, du, dz, s * 0.13f, 0.75f, leg, -0.11f, 0.11f, -0.66f, 0f, -0.11f, 0.11f, suit);
+            part(u, z, du, dz, s * 0.13f, 0.75f, leg, -0.12f, 0.12f, -0.75f, -0.66f, -0.12f, 0.2f, black);
         }
+        // tułów: marynarka, pasek, koszula, krawat, klapy, guziki, barki
+        part(u, z, du, dz, 0f, 0.75f, 0f, -0.26f, 0.26f, 0f, 0.72f, -0.14f, 0.14f, suit);
+        part(u, z, du, dz, 0f, 0.75f, 0f, -0.27f, 0.27f, 0f, 0.07f, -0.15f, 0.15f, black);
+        part(u, z, du, dz, 0f, 0.75f, 0f, -0.1f, 0.1f, 0.36f, 0.72f, 0.141f, 0.15f, shirt);
+        part(u, z, du, dz, 0f, 0.75f, 0f, -0.035f, 0.035f, 0.3f, 0.66f, 0.151f, 0.165f, boss ? 0x9E1B22 : black);
+        for (int s = -1; s <= 1; s += 2) {
+            part(u, z, du, dz, s * 0.12f, 0.75f, 0f, -0.035f, 0.035f, 0.34f, 0.7f, 0.151f, 0.162f, dark);
+            part(u, z, du, dz, 0f, 0.75f, 0f, s * 0.03f - 0.02f, s * 0.03f + 0.02f, 0.14f + s * 0.04f, 0.17f + s * 0.04f,
+                    0.141f, 0.155f, 0xC9A23A);
+            part(u, z, du, dz, s * 0.31f, 0.75f, 0f, -0.08f, 0.08f, 0.6f, 0.74f, -0.13f, 0.13f, suit);
+        }
+        // ręce: rękaw, biały mankiet, czarna rękawiczka
+        for (int s = -1; s <= 1; s += 2) {
+            float an = working ? arms + tie * 0.3f * (float) Math.sin(t * 15f + s * 1.6f + side) : arms * s;
+            part(u, z, du, dz, s * 0.37f, 1.42f, an, -0.1f, 0.1f, -0.53f, 0.05f, -0.1f, 0.1f, suit);
+            part(u, z, du, dz, s * 0.37f, 1.42f, an, -0.085f, 0.085f, -0.57f, -0.53f, -0.085f, 0.085f, shirt);
+            part(u, z, du, dz, s * 0.37f, 1.42f, an, -0.095f, 0.095f, -0.72f, -0.57f, -0.095f, 0.095f, black);
+        }
+        // głowa, okulary z zausznikami, nos, usta
         part(u, z, du, dz, 0f, 1.47f, 0f, -0.23f, 0.23f, 0f, 0.46f, -0.23f, 0.23f, skin);
-        part(u, z, du, dz, 0f, 1.47f, 0f, -0.245f, 0.245f, 0.34f, 0.49f, -0.245f, 0.245f, 0x2A1C14);       // włosy
-        part(u, z, du, dz, 0f, 1.47f, 0f, -0.2f, 0.2f, 0.19f, 0.28f, 0.231f, 0.25f, 0x050507);             // okulary
+        part(u, z, du, dz, 0f, 1.47f, 0f, -0.21f, -0.02f, 0.2f, 0.29f, 0.231f, 0.25f, black);
+        part(u, z, du, dz, 0f, 1.47f, 0f, 0.02f, 0.21f, 0.2f, 0.29f, 0.231f, 0.25f, black);
+        part(u, z, du, dz, 0f, 1.47f, 0f, -0.02f, 0.02f, 0.26f, 0.28f, 0.231f, 0.245f, black);
+        for (int s = -1; s <= 1; s += 2)
+            part(u, z, du, dz, s * 0.236f, 1.47f, 0f, -0.006f, 0.006f, 0.25f, 0.28f, -0.02f, 0.24f, black);
+        part(u, z, du, dz, 0f, 1.47f, 0f, -0.035f, 0.035f, 0.13f, 0.21f, 0.231f, 0.27f, skin);
+        part(u, z, du, dz, 0f, 1.47f, 0f, -0.08f, 0.08f, 0.07f, 0.095f, 0.231f, 0.24f, 0x6E3A35);
+        if (boss) {                                    // kapelusz z czerwoną wstążką
+            part(u, z, du, dz, 0f, 1.47f, 0f, -0.34f, 0.34f, 0.39f, 0.44f, -0.34f, 0.34f, black);
+            part(u, z, du, dz, 0f, 1.47f, 0f, -0.245f, 0.245f, 0.44f, 0.51f, -0.245f, 0.245f, 0x9E1B22);
+            part(u, z, du, dz, 0f, 1.47f, 0f, -0.235f, 0.235f, 0.51f, 0.67f, -0.235f, 0.235f, black);
+        } else {                                       // broda, słuchawka z kablem
+            part(u, z, du, dz, 0f, 1.47f, 0f, -0.17f, 0.17f, -0.01f, 0.065f, 0.2f, 0.245f, 0x1C130E);
+            part(u, z, du, dz, 0.245f, 1.47f, 0f, -0.015f, 0.015f, 0.17f, 0.25f, -0.03f, 0.04f, black);
+            part(u, z, du, dz, 0.245f, 1.47f, 0f, -0.008f, 0.008f, -0.05f, 0.17f, -0.03f, -0.015f, shirt);
+        }
     }
 
     /**
@@ -334,8 +367,8 @@ public final class KillCube {
         float c = (float) Math.cos(swing), s = (float) Math.sin(swing);
         // lokalne osie w układzie (z, y, u)
         float[] side = {du, 0, -dz};
-        float[] up = {s * dz, c, s * du};
-        float[] fwd = {c * dz, -s, c * du};
+        float[] up = {-s * dz, c, -s * du};
+        float[] fwd = {c * dz, s, c * du};
         float[] o = new float[3];
         for (int d = 0; d < 3; d++) o[d] = side[d] * (px + x0) + up[d] * y0 + fwd[d] * f0;
         o[0] += z;
@@ -383,7 +416,7 @@ public final class KillCube {
                 double a = i * 2.4;
                 float v = 0.8f + (i % 5) * 0.4f, s = 0.09f * (1f - q / 0.8f);
                 box(at[n][0] + (float) Math.cos(a) * v * q, at[n][1] + (float) Math.sin(a) * v * q - 3f * q * q,
-                        PIN - 0.2f - (i % 3) * 0.5f * q, s, s, s, STICKER[i % 6]);
+                        PIN - 0.2f - (i % 3) * 0.5f * q, s, s, s, RED[i % 3]);
             }
         }
     }
