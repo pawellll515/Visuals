@@ -139,9 +139,9 @@ public final class KillCube {
         float upd = vy * q - 4.5f * q * q;               // w górę
         float front = 1.1f * q;                          // do kamery
         // przestrzeń modelu: -x = prawa strona, -y = góra, -z = przód; 1 blok = 17.07 jednostek
-        p.pivotX -= out * 17.07f;
-        p.pivotY -= upd * 17.07f;
-        p.pivotZ -= front * 17.07f;
+        p.originX -= out * 17.07f;
+        p.originY -= upd * 17.07f;
+        p.originZ -= front * 17.07f;
         float flat = smooth((k - land * 0.6f) / (land * 0.4f));
         p.roll = p.roll + side * 7f * q * (1f - flat) + (side * 1.57f - p.roll) * flat;
         p.pitch = 5f * q * (1f - flat);
