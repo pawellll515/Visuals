@@ -46,10 +46,16 @@ final class CosmeticsFeature extends FeatureRenderer<PlayerEntityRenderState, Pl
         if (!elytra) {
             if (wing != null) {
                 int style = k.wingStyle;
-                boolean glow = style == 7;
-                submit(matrices, queue, wing, glow ? GLOW : light,
-                        q -> WingMesh.draw(q, wing, style, chest, age));
-                if (style == 6) submit(matrices, queue, wing, GLOW, q -> WingMesh.lights(q, wing, chest, age));
+                boolean glow = style == 7 || style == 13 || style == 16;      // ogniste, feniks, neon
+                boolean soft = style == 15 || style == 16 || style == 17;    // półprzezroczyste
+                int wingLight = glow ? GLOW : light;
+                if (soft) {
+                    queue.submitCustom(matrices, RenderLayers.entityTranslucent(WHITE),
+                            (entry, vc) -> WingMesh.draw(new Quads(vc, entry, wingLight, wing.alpha), wing, style, chest, age));
+                } else {
+                    submit(matrices, queue, wing, wingLight, q -> WingMesh.draw(q, wing, style, chest, age));
+                }
+                if (style == 6 || style == 10 || style == 11 || style == 12 || style == 14 || style == 15) submit(matrices, queue, wing, GLOW, q -> WingMesh.lights(q, wing, style, chest, age));
             }
             if (k.cosWorn.contains("cape")) {
                 ModConfig.Cosmetic c = k.item("cape");

@@ -47,7 +47,8 @@ public class CosmeticsScreen extends Screen {
     private List<Row> rows = List.of();
     private Row active;
     private int activeY;
-    private float scroll;
+    private float scroll, listScroll;
+    private static final int LIST_Y = TOP + 70, LIST_H = 296;
     private float rotation = 150f;          // start: widok z tyłu pod lekkim kątem
     private boolean rotating;
     private float scale = 1f, offX, offY;
@@ -95,6 +96,7 @@ public class CosmeticsScreen extends Screen {
         category = Math.floorMod(category + d, SETS + 1);
         if (category != SETS) selected = Catalog.category(category).get(0).key();
         scroll = 0;
+        listScroll = 0;
         build();
     }
 
@@ -247,7 +249,7 @@ public class CosmeticsScreen extends Screen {
     }
 
     private int[] itemRect(int i) {
-        return new int[]{LX + 10, TOP + 74 + i * 32, LW - 20, 28};
+        return new int[]{LX + 10, LIST_Y + 2 + i * 28 - Math.round(listScroll), LW - 20, 25};
     }
 
     private int[] poseRect(int i) {
@@ -272,16 +274,25 @@ public class CosmeticsScreen extends Screen {
         u.icon("left", LX + 18, TOP + 47, 11, Ui.TEXT);
         u.icon("right", LX + LW - 29, TOP + 47, 11, Ui.TEXT);
         u.textCentered(Ui.Font.BOLD, cat, LX + LW / 2, TOP + 52, Ui.accent());
+        listScroll = MathHelper.clamp(listScroll, 0, Math.max(0, listSize() * 28 - LIST_H));
+        c.enableScissor(LX + 4, LIST_Y, LX + LW - 4, LIST_Y + LIST_H);
+        boolean overList = Ui.in(mx, my, LX, LIST_Y, LW, LIST_H);
         for (int i = 0; i < listSize(); i++) {
             int[] r = itemRect(i);
-            float hv = u.anim("it:" + category + ":" + i, Ui.in(mx, my, r[0], r[1], r[2], r[3]) ? 1f : 0f);
+            float hv = u.anim("it:" + category + ":" + i, overList && Ui.in(mx, my, r[0], r[1], r[2], r[3]) ? 1f : 0f);
             u.rect(r[0], r[1], r[2], r[3], 8, Gfx.mix(0x0CFFFFFF, 0x18FFFFFF, hv));
             if (entrySelected(i)) {
                 u.rect(r[0], r[1], r[2], r[3], 8, Gfx.withAlpha(Ui.accent(), 0.25f));
                 u.ring(r[0], r[1], r[2], r[3], 8, Ui.accent());
             }
-            u.text(Ui.Font.NAME, entryName(i), r[0] + 10, r[1] + 14, Ui.TEXT);
-            if (entryWorn(i)) u.icon("check", r[0] + r[2] - 18, r[1] + 9, 10, Ui.accent());
+            u.text(Ui.Font.NAME, entryName(i), r[0] + 10, r[1] + 12.5f, Ui.TEXT);
+            if (entryWorn(i)) u.icon("check", r[0] + r[2] - 18, r[1] + 7, 10, Ui.accent());
+        }
+        c.disableScissor();
+        if (listSize() * 28 > LIST_H) {
+            int bh = LIST_H * LIST_H / (listSize() * 28);
+            int by = LIST_Y + Math.round((LIST_H - bh) * (listScroll / (listSize() * 28 - LIST_H)));
+            u.rect(LX + LW - 6, by, 2, bh, 1, 0x60FFFFFF);
         }
         u.button("cosback", LX + 10, TOP + H - 28, LW - 20, 20, "Gotowe",
                 Ui.in(mx, my, LX + 10, TOP + H - 28, LW - 20, 20), true);
@@ -349,7 +360,7 @@ public class CosmeticsScreen extends Screen {
         }
         for (int i = 0; i < listSize(); i++) {
             int[] r = itemRect(i);
-            if (Ui.in(mx, my, r[0], r[1], r[2], r[3])) {
+            if (Ui.in(mx, my, LX, LIST_Y, LW, LIST_H) && Ui.in(mx, my, r[0], r[1], r[2], r[3])) {
                 clickEntry(i, click.button());
                 return true;
             }
@@ -405,7 +416,8 @@ public class CosmeticsScreen extends Screen {
 
     @Override
     public boolean mouseScrolled(double mx, double my, double h, double v) {
-        scroll -= (float) v * 28;
+        if (mx / scale - offX < LX + LW) listScroll -= (float) v * 28;
+        else scroll -= (float) v * 28;
         return true;
     }
 
