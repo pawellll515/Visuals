@@ -21,7 +21,7 @@ public final class Catalog {
     }
 
     /** Kolejność skrzydeł = wartość wingStyle - 1 (zapisywana w configu, nie przestawiać). */
-    public static final String[] WINGS = {"angel", "demon", "dragon", "butterfly", "fairy", "mech", "fire"};
+    public static final String[] WINGS = {"angel", "demon", "dragon", "butterfly", "fairy", "mech", "fire", "gears"};
 
     public static final List<Item> ALL = List.of(
             new Item("angel", "Anioł", 0, 0xFFFFFFFF, 0xFFCFE6FF, "Kolor piór", "Kolor końcówek", 1f),
@@ -30,6 +30,7 @@ public final class Catalog {
             new Item("butterfly", "Motyl", 0, 0xFF3DA5FF, 0xFF10142A, "Kolor środka", "Kolor obwódki", 1f),
             new Item("fairy", "Wróżka", 0, 0xFFBDF4FF, 0xFFFF9BE0, "Kolor przy plecach", "Kolor końcówek", 0.65f),
             new Item("mech", "Mechaniczne", 0, 0xFFB8C0CC, 0xFF38E0D0, "Kolor metalu", "Kolor światła", 1f),
+            new Item("gears", "Zębate", 0, 0xFFC89B3C, 0xFF9A5530, "Kolor mosiądzu", "Kolor miedzi", 1f),
             new Item("fire", "Ogniste", 0, 0xFFFFD84A, 0xFFE0303F, "Kolor środka", "Kolor końcówek", 1f),
 
             new Item("halo", "Aureola", 1, 0xFFFFD84A, 0xFFFFF3B0, "Kolor 1", "Kolor 2", 1f),

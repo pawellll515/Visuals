@@ -63,6 +63,12 @@ final class TrailFx {
             diamond(vc, m, x + ox, y, z + oz, r, argb(c.alpha * fade * 0.8f, rgb));
             float up = age * 0.35f * c.strength;
             diamond(vc, m, x - oz, y + up + 0.02f, z + ox, r * 0.35f, argb(c.alpha * fade, Quads.mix(rgb, 0xFFFFFF, 0.5f)));
+            diamond(vc, m, x + ox, y + 0.004f, z + oz, r * 0.45f, argb(c.alpha * fade, Quads.mix(rgb, 0xFFFFFF, 0.65f)));
+            for (int i = 0; i < 3; i++) {                    // drobne okruchy unoszące się wokół
+                float a = d.n * 2.4f + i * 2.094f + age * 3f;
+                diamond(vc, m, x + ox + r * 1.3f * (float) Math.cos(a), y + up * (0.4f + 0.3f * i), z + oz + r * 1.3f * (float) Math.sin(a),
+                        r * 0.16f, argb(c.alpha * fade, rgb));
+            }
         }
     }
 
