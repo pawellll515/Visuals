@@ -1,6 +1,7 @@
 package pl.pvphud.cosmetic;
 
 import net.minecraft.client.MinecraftClient;
+import net.minecraft.client.render.RenderLayer;
 import net.minecraft.client.render.RenderLayers;
 import net.minecraft.client.render.command.OrderedRenderCommandQueue;
 import net.minecraft.client.render.entity.feature.FeatureRenderer;
@@ -12,13 +13,17 @@ import net.minecraft.item.Items;
 import net.minecraft.util.Identifier;
 import pl.pvphud.ModConfig;
 
-/** Warstwa na modelu gracza: skrzydła (przyczepione do tułowia) i aureola (do głowy). Tylko na naszej postaci. */
+/** Warstwa na modelu gracza: kosmetyki przyczepione do tułowia i głowy. Tylko na naszej postaci. */
 final class CosmeticsFeature extends FeatureRenderer<PlayerEntityRenderState, PlayerEntityModel> {
     private static final Identifier WHITE = Identifier.of("pvphud", "textures/cosmetic/white.png");
     private static final int GLOW = 0xF000F0;
 
     CosmeticsFeature(FeatureRendererContext<PlayerEntityRenderState, PlayerEntityModel> context) {
         super(context);
+    }
+
+    private interface Mesh {
+        void draw(Quads q);
     }
 
     @Override
@@ -29,32 +34,76 @@ final class CosmeticsFeature extends FeatureRenderer<PlayerEntityRenderState, Pl
         if (!k.cosmeticsEnabled || mc.player == null || state.id != mc.player.getId() || state.invisible) return;
 
         ModConfig.Cosmetic wing = k.wings();
+        Cosmetics.update(wing != null ? wing.speed : 1f);
+        float age = state.age;
         boolean elytra = k.wingsHideElytra && state.equippedChestStack.isOf(Items.ELYTRA);
-        if (wing != null && !elytra) {
-            Cosmetics.update(wing.speed);
-            boolean demon = k.wingStyle == 2;
-            boolean chest = !state.equippedChestStack.isEmpty();
-            matrices.push();
-            getContextModel().body.applyTransform(matrices);
-            queue.submitCustom(matrices, layer(wing.alpha),
-                    (entry, vc) -> WingMesh.draw(new Quads(vc, entry, light, wing.alpha), wing, demon, chest));
-            matrices.pop();
-        }
+        boolean chest = !state.equippedChestStack.isEmpty();
+        boolean helmet = !state.equippedHeadStack.isEmpty();
 
-        if (k.haloEnabled) {
-            ModConfig.Cosmetic halo = k.halo;
-            float age = state.age;
-            matrices.push();
-            getContextModel().head.applyTransform(matrices);
-            queue.submitCustom(matrices, layer(halo.alpha),
-                    (entry, vc) -> HaloMesh.ring(new Quads(vc, entry, GLOW, halo.alpha), halo, age));
-            queue.submitCustom(matrices, RenderLayers.entityTranslucent(WHITE),
-                    (entry, vc) -> HaloMesh.glow(new Quads(vc, entry, GLOW, halo.alpha), halo, age));
-            matrices.pop();
+        // ---- tułów ----
+        matrices.push();
+        getContextModel().body.applyTransform(matrices);
+        if (!elytra) {
+            if (wing != null) {
+                int style = k.wingStyle;
+                boolean glow = style == 7;
+                submit(matrices, queue, wing, glow ? GLOW : light,
+                        q -> WingMesh.draw(q, wing, style, chest, age));
+                if (style == 6) submit(matrices, queue, wing, GLOW, q -> WingMesh.lights(q, wing, chest, age));
+            }
+            if (k.cosWorn.contains("cape")) {
+                ModConfig.Cosmetic c = k.item("cape");
+                submit(matrices, queue, c, light, q -> BackMesh.cape(q, c, chest, age));
+            }
+            if (k.cosWorn.contains("katana")) {
+                ModConfig.Cosmetic c = k.item("katana");
+                submit(matrices, queue, c, light, q -> BackMesh.katana(q, c, chest));
+            }
+            if (k.cosWorn.contains("jetpack")) {
+                ModConfig.Cosmetic c = k.item("jetpack");
+                submit(matrices, queue, c, light, q -> BackMesh.jetpack(q, c, chest));
+                submit(matrices, queue, c, GLOW, q -> BackMesh.flames(q, c, chest, age));
+            }
         }
+        if (k.cosWorn.contains("tail")) {
+            ModConfig.Cosmetic c = k.item("tail");
+            submit(matrices, queue, c, light, q -> BackMesh.tail(q, c, age));
+        }
+        if (k.cosWorn.contains("pet")) {
+            ModConfig.Cosmetic c = k.item("pet");
+            submit(matrices, queue, c, GLOW, q -> BackMesh.pet(q, c, age));
+        }
+        matrices.pop();
+
+        // ---- głowa ----
+        matrices.push();
+        getContextModel().head.applyTransform(matrices);
+        if (k.haloEnabled) {
+            ModConfig.Cosmetic c = k.halo;
+            submit(matrices, queue, c, GLOW, q -> HaloMesh.ring(q, c, age));
+            queue.submitCustom(matrices, RenderLayers.entityTranslucent(WHITE),
+                    (entry, vc) -> HaloMesh.glow(new Quads(vc, entry, GLOW, c.alpha), c, age));
+        }
+        head(matrices, queue, light, "crown", helmet, HeadMesh::crown);
+        head(matrices, queue, light, "horns", helmet, HeadMesh::horns);
+        head(matrices, queue, light, "antlers", helmet, HeadMesh::antlers);
+        head(matrices, queue, light, "ears", helmet, HeadMesh::ears);
+        head(matrices, queue, light, "hat", helmet, HeadMesh::hat);
+        matrices.pop();
     }
 
-    private static net.minecraft.client.render.RenderLayer layer(float alpha) {
-        return alpha >= 0.995f ? RenderLayers.entityCutoutNoCull(WHITE) : RenderLayers.entityTranslucent(WHITE);
+    private interface HeadDraw {
+        void draw(Quads q, ModConfig.Cosmetic c, boolean helmet);
+    }
+
+    private void head(MatrixStack matrices, OrderedRenderCommandQueue queue, int light, String key, boolean helmet, HeadDraw d) {
+        if (!ModConfig.I.cosWorn.contains(key)) return;
+        ModConfig.Cosmetic c = ModConfig.I.item(key);
+        submit(matrices, queue, c, light, q -> d.draw(q, c, helmet));
+    }
+
+    private void submit(MatrixStack matrices, OrderedRenderCommandQueue queue, ModConfig.Cosmetic c, int light, Mesh mesh) {
+        RenderLayer layer = c.alpha >= 0.995f ? RenderLayers.entityCutoutNoCull(WHITE) : RenderLayers.entityTranslucent(WHITE);
+        queue.submitCustom(matrices, layer, (entry, vc) -> mesh.draw(new Quads(vc, entry, light, c.alpha)));
     }
 }

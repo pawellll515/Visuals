@@ -125,10 +125,32 @@ public class ModConfig {
     public boolean haloEnabled = false;
     public Cosmetic halo = new Cosmetic(0xFFFFD84A, 0xFFFFF3B0);
     public boolean wingsHideElytra = true;
+    /** Pozostałe elementy (poza skrzydłami anioła, demona i aureolą, które mają własne pola). */
+    public java.util.Map<String, Cosmetic> cosItems = new java.util.LinkedHashMap<>();
+    public List<String> cosWorn = new ArrayList<>();
+
+    public Cosmetic item(String key) {
+        return switch (key) {
+            case "angel" -> angelWings;
+            case "demon" -> demonWings;
+            case "halo" -> halo;
+            default -> cosItems.computeIfAbsent(key, k -> pl.pvphud.cosmetic.Catalog.get(k).defaults());
+        };
+    }
+
+    public void setItem(String key, Cosmetic c) {
+        switch (key) {
+            case "angel" -> angelWings = c;
+            case "demon" -> demonWings = c;
+            case "halo" -> halo = c;
+            default -> cosItems.put(key, c);
+        }
+    }
 
     /** Ustawienia wybranych skrzydeł albo null, gdy nie ma żadnych. */
     public Cosmetic wings() {
-        return wingStyle == 1 ? angelWings : wingStyle == 2 ? demonWings : null;
+        return wingStyle >= 1 && wingStyle <= pl.pvphud.cosmetic.Catalog.WINGS.length
+                ? item(pl.pvphud.cosmetic.Catalog.WINGS[wingStyle - 1]) : null;
     }
 
     // ---- Hitboxy ----
@@ -277,6 +299,8 @@ public class ModConfig {
             if (c.angelWings == null) c.angelWings = new Cosmetic(0xFFFFFFFF, 0xFFCFE6FF);
             if (c.demonWings == null) c.demonWings = new Cosmetic(0xFF8E1420, 0xFF1C1014);
             if (c.halo == null) c.halo = new Cosmetic(0xFFFFD84A, 0xFFFFF3B0);
+            if (c.cosItems == null) c.cosItems = new java.util.LinkedHashMap<>();
+            if (c.cosWorn == null) c.cosWorn = new ArrayList<>();
             migrate(c);
             return c;
         } catch (Exception e) {

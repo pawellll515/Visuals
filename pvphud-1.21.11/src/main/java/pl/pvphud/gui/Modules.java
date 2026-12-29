@@ -123,7 +123,7 @@ final class Modules {
             return r;
         }));
 
-        look.add(new Module("cosmetics", "Kosmetyki", "wings", () -> "Skrzydła i aureola",
+        look.add(new Module("cosmetics", "Kosmetyki", "wings", () -> "Skrzydła i dodatki",
                 () -> k().cosmeticsEnabled, v -> k().cosmeticsEnabled = v, s -> {
             List<Row> r = new ArrayList<>();
             r.add(new Rows.Button("Otwórz edytor kosmetyków", () -> s.openChild(new CosmeticsScreen(s))));

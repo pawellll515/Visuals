@@ -40,6 +40,7 @@ public abstract class LivingEntityRendererMixin {
             KillCrystals.applyLimbs(state);
             if (KillCrystals.bodyCalm()) state.hurt = false;     // bez czerwonego błysku przez cały czas rozpływania
         }
+        pl.pvphud.cosmetic.Cosmetics.hideVanillaCape(state);
         HitColor.beginEntity(state.hurt);
     }
 

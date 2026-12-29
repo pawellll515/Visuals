@@ -23,12 +23,22 @@ public final class Cosmetics {
 
     @SuppressWarnings("unchecked")
     public static void init() {
+        TrailFx.init();
         LivingEntityFeatureRendererRegistrationCallback.EVENT.register((type, renderer, helper, context) -> {
             if (renderer instanceof PlayerEntityRenderer<?> player) {
                 helper.register(new CosmeticsFeature(
                         (FeatureRendererContext<PlayerEntityRenderState, PlayerEntityModel>) (FeatureRendererContext<?, ?>) player));
             }
         });
+    }
+
+    /** Nasza peleryna zastępuje zwykłą. */
+    public static void hideVanillaCape(net.minecraft.client.render.entity.state.LivingEntityRenderState state) {
+        MinecraftClient mc = MinecraftClient.getInstance();
+        if (state instanceof PlayerEntityRenderState p && mc.player != null && p.id == mc.player.getId()
+                && pl.pvphud.ModConfig.I.cosmeticsEnabled && pl.pvphud.ModConfig.I.cosWorn.contains("cape")) {
+            p.capeVisible = false;
+        }
     }
 
     /** Raz na tick: jak szybko biegniemy. */

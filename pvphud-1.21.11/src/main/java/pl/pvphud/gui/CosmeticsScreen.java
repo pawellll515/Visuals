@@ -13,7 +13,9 @@ import net.minecraft.util.math.MathHelper;
 import org.joml.Quaternionf;
 import org.joml.Vector3f;
 import pl.pvphud.ModConfig;
+import pl.pvphud.cosmetic.Catalog;
 import pl.pvphud.cosmetic.Cosmetics;
+import pl.pvphud.cosmetic.Outfits;
 import pl.pvphud.gui.Rows.Row;
 import pl.pvphud.util.Gfx;
 
@@ -33,10 +35,12 @@ public class CosmeticsScreen extends Screen {
     private static final int SX = 635, SW = 250;
     private static final int ROWS_X = SX + 14, ROWS_W = SW - 28, ROWS_Y = TOP + 44, ROWS_H = H - 52;
 
-    private static final String[] ITEMS = {"Skrzydła anioła", "Skrzydła demona", "Aureola"};
     private static final String[] POSES = {"Stanie", "Bieg", "Lot", "Kucanie"};
+    private static final int SETS = Catalog.CATEGORIES.length;          // ostatnia kategoria: zestawy
 
-    private static int sel = 0;
+    private static int category = 0;
+    private static String selected = "angel";
+    private static int setSel = 0;                                      // gotowe, potem własne
 
     private final Screen parent;
     private final Ui u = new Ui();
@@ -63,21 +67,51 @@ public class CosmeticsScreen extends Screen {
         build();
     }
 
-    private ModConfig.Cosmetic current() {
-        ModConfig k = ModConfig.I;
-        return sel == 0 ? k.angelWings : sel == 1 ? k.demonWings : k.halo;
+    // ---- lista po lewej ----
+
+    private int listSize() {
+        return category == SETS ? Outfits.PRESETS.length + Outfits.OWN : Catalog.category(category).size();
     }
 
-    private boolean worn(int i) {
-        ModConfig k = ModConfig.I;
-        return i == 2 ? k.haloEnabled : k.wingStyle == i + 1;
+    private String entryName(int i) {
+        if (category != SETS) return Catalog.category(category).get(i).name();
+        int n = Outfits.PRESETS.length;
+        return i < n ? Outfits.PRESETS[i].name() : "Mój zestaw " + (i - n + 1);
     }
 
-    private void wear(int i) {
-        ModConfig k = ModConfig.I;
-        if (i == 2) k.haloEnabled = !k.haloEnabled;
-        else k.wingStyle = k.wingStyle == i + 1 ? 0 : i + 1;     // naraz tylko jedne skrzydła
-        if (worn(i)) k.cosmeticsEnabled = true;
+    private boolean entrySelected(int i) {
+        return category == SETS ? setSel == i : Catalog.category(category).get(i).key().equals(selected);
+    }
+
+    private boolean entryWorn(int i) {
+        return category != SETS && Catalog.worn(ModConfig.I, Catalog.category(category).get(i).key());
+    }
+
+    private String title() {
+        return category == SETS ? entryName(setSel) : Catalog.get(selected).name();
+    }
+
+    private void switchCategory(int d) {
+        category = Math.floorMod(category + d, SETS + 1);
+        if (category != SETS) selected = Catalog.category(category).get(0).key();
+        scroll = 0;
+        build();
+    }
+
+    private void clickEntry(int i, int button) {
+        if (category == SETS) {
+            setSel = i;
+        } else {
+            String key = Catalog.category(category).get(i).key();
+            boolean on = Catalog.worn(ModConfig.I, key);
+            // pierwszy klik zakłada, drugi klik (albo prawy) zdejmuje
+            if (button == 1 || selected.equals(key)) Catalog.wear(ModConfig.I, key, !on);
+            else if (!on) Catalog.wear(ModConfig.I, key, true);
+            selected = key;
+            ModConfig.save();
+        }
+        scroll = 0;
+        build();
     }
 
     private Row percent(String name, double min, double max, java.util.function.DoubleSupplier get,
@@ -86,31 +120,76 @@ public class CosmeticsScreen extends Screen {
     }
 
     private void build() {
-        ModConfig.Cosmetic c = current();
-        boolean halo = sel == 2;
         List<Row> r = new ArrayList<>();
-        r.add(new Rows.Toggle("Założone", () -> worn(sel), v -> wear(sel)));
+        if (category == SETS) buildSet(r);
+        else buildItem(r);
+        rows = r;
+        active = null;
+    }
+
+    private void buildSet(List<Row> r) {
+        int n = Outfits.PRESETS.length;
+        if (setSel < n) {
+            Outfits.Preset p = Outfits.PRESETS[setSel];
+            StringBuilder list = new StringBuilder("W zestawie:");
+            for (String key : p.keys()) list.append(' ').append(Catalog.get(key).name()).append(',');
+            r.add(new Rows.Info(list.substring(0, list.length() - 1)));
+            r.add(new Rows.Button("Załóż zestaw", () -> {
+                Outfits.apply(p);
+                ModConfig.save();
+            }));
+        } else {
+            int slot = setSel - n;
+            Outfits.Outfit o = Outfits.own(slot);
+            StringBuilder list = new StringBuilder();
+            if (o != null && o.worn != null) {
+                for (String key : o.worn) list.append(list.length() == 0 ? "" : ", ").append(Catalog.get(key).name());
+            }
+            r.add(new Rows.Info(list.length() == 0 ? "Pusto. Załóż to, co chcesz, i zapisz tutaj." : "W zestawie: " + list));
+            r.add(new Rows.Button("Załóż zestaw", () -> {
+                Outfits.apply(Outfits.own(slot));
+                ModConfig.save();
+            }));
+            r.add(new Rows.Button("Zapisz obecny wygląd", () -> {
+                Outfits.save(slot);
+                build();
+            }));
+        }
+        r.add(new Rows.Button("Zdejmij wszystko", () -> {
+            Outfits.unwearAll();
+            ModConfig.save();
+        }));
+    }
+
+    private void buildItem(List<Row> r) {
+        String key = selected;
+        Catalog.Item item = Catalog.get(key);
+        ModConfig.Cosmetic c = ModConfig.I.item(key);
+        r.add(new Rows.Toggle("Założone", () -> Catalog.worn(ModConfig.I, key), v -> Catalog.wear(ModConfig.I, key, v)));
         r.add(percent("Rozmiar", 25, 300, () -> c.size, v -> c.size = (float) v));
-        r.add(new Rows.Slider("Wysokość", -0.6, 0.6, 0.02, "%.2f", () -> c.offsetY, v -> c.offsetY = (float) v));
-        r.add(new Rows.Slider("Przód / tył", -0.4, 0.4, 0.01, "%.2f", () -> c.offsetZ, v -> c.offsetZ = (float) v));
-        r.add(new Rows.Slider(halo ? "Pochylenie" : "Kąt rozłożenia", -30, 45, 1, "%.0f°", () -> c.angle, v -> c.angle = (float) v));
-        r.add(new Palette(halo ? "Kolor 1" : sel == 0 ? "Kolor piór" : "Kolor błony", () -> c.color1, v -> c.color1 = v));
-        r.add(new Palette(halo ? "Kolor 2" : sel == 0 ? "Kolor końcówek" : "Kolor kości", () -> c.color2, v -> c.color2 = v));
+        boolean trail = key.equals("trail");
+        if (!trail) {
+            r.add(new Rows.Slider("Wysokość", -0.6, 0.6, 0.02, "%.2f", () -> c.offsetY, v -> c.offsetY = (float) v));
+            r.add(new Rows.Slider("Przód / tył", -0.4, 0.4, 0.01, "%.2f", () -> c.offsetZ, v -> c.offsetZ = (float) v));
+        }
+        if (!trail && !key.equals("jetpack") && !key.equals("pet")) {
+            r.add(new Rows.Slider(item.cat() == 0 ? "Kąt rozłożenia" : "Pochylenie", -30, 45, 1, "%.0f°",
+                    () -> c.angle, v -> c.angle = (float) v));
+        }
+        r.add(new Palette(item.label1(), () -> c.color1, v -> c.color1 = v));
+        r.add(new Palette(item.label2(), () -> c.color2, v -> c.color2 = v));
         r.add(percent("Krycie", 20, 100, () -> c.alpha, v -> c.alpha = (float) v));
-        r.add(percent(halo ? "Szybkość" : "Szybkość machania", 0, 300, () -> c.speed, v -> c.speed = (float) v));
-        r.add(percent(halo ? "Unoszenie" : "Siła machania", 0, 200, () -> c.strength, v -> c.strength = (float) v));
-        if (!halo) {
+        boolean animated = item.cat() == 0 || key.equals("halo") || key.equals("cape") || key.equals("tail")
+                || key.equals("pet") || key.equals("jetpack");
+        if (animated) r.add(percent("Szybkość animacji", 0, 300, () -> c.speed, v -> c.speed = (float) v));
+        if (animated || trail) r.add(percent("Siła animacji", 0, 200, () -> c.strength, v -> c.strength = (float) v));
+        if (item.cat() == 0 || item.cat() == 2) {
             r.add(new Rows.Toggle("Ukryj przy elytrze", () -> ModConfig.I.wingsHideElytra, v -> ModConfig.I.wingsHideElytra = v));
         }
         r.add(new Rows.Button("Przywróć domyślne", () -> {
-            ModConfig def = new ModConfig();
-            if (sel == 0) ModConfig.I.angelWings = def.angelWings;
-            else if (sel == 1) ModConfig.I.demonWings = def.demonWings;
-            else ModConfig.I.halo = def.halo;
+            ModConfig.I.setItem(key, item.defaults());
             build();
         }));
-        rows = r;
-        active = null;
     }
 
     /** Gotowe kolory w dwóch rzędach, ostatnie kółko otwiera pełny wybór. */
@@ -168,7 +247,7 @@ public class CosmeticsScreen extends Screen {
     }
 
     private int[] itemRect(int i) {
-        return new int[]{LX + 10, TOP + 44 + i * 40, LW - 20, 34};
+        return new int[]{LX + 10, TOP + 74 + i * 32, LW - 20, 28};
     }
 
     private int[] poseRect(int i) {
@@ -188,19 +267,24 @@ public class CosmeticsScreen extends Screen {
 
         u.glass(LX, TOP, LW, H, radius);
         u.text(Ui.Font.HEAD, "Kosmetyki", LX + 14, TOP + 22, Ui.TEXT);
-        for (int i = 0; i < ITEMS.length; i++) {
+        String cat = category == SETS ? "Zestawy" : Catalog.CATEGORIES[category];
+        u.rect(LX + 10, TOP + 40, LW - 20, 24, 8, Ui.FIELD);
+        u.icon("left", LX + 18, TOP + 47, 11, Ui.TEXT);
+        u.icon("right", LX + LW - 29, TOP + 47, 11, Ui.TEXT);
+        u.textCentered(Ui.Font.BOLD, cat, LX + LW / 2, TOP + 52, Ui.accent());
+        for (int i = 0; i < listSize(); i++) {
             int[] r = itemRect(i);
-            float hv = u.anim("it:" + i, Ui.in(mx, my, r[0], r[1], r[2], r[3]) ? 1f : 0f);
-            u.rect(r[0], r[1], r[2], r[3], 9, Gfx.mix(0x0CFFFFFF, 0x18FFFFFF, hv));
-            if (i == sel) {
-                u.rect(r[0], r[1], r[2], r[3], 9, Gfx.withAlpha(Ui.accent(), 0.25f));
-                u.ring(r[0], r[1], r[2], r[3], 9, Ui.accent());
+            float hv = u.anim("it:" + category + ":" + i, Ui.in(mx, my, r[0], r[1], r[2], r[3]) ? 1f : 0f);
+            u.rect(r[0], r[1], r[2], r[3], 8, Gfx.mix(0x0CFFFFFF, 0x18FFFFFF, hv));
+            if (entrySelected(i)) {
+                u.rect(r[0], r[1], r[2], r[3], 8, Gfx.withAlpha(Ui.accent(), 0.25f));
+                u.ring(r[0], r[1], r[2], r[3], 8, Ui.accent());
             }
-            u.text(Ui.Font.NAME, ITEMS[i], r[0] + 10, r[1] + 17, Ui.TEXT);
-            if (worn(i)) u.icon("check", r[0] + r[2] - 18, r[1] + 12, 10, Ui.accent());
+            u.text(Ui.Font.NAME, entryName(i), r[0] + 10, r[1] + 14, Ui.TEXT);
+            if (entryWorn(i)) u.icon("check", r[0] + r[2] - 18, r[1] + 9, 10, Ui.accent());
         }
-        u.button("cosback", LX + 10, TOP + H - 30, LW - 20, 20, "Gotowe",
-                Ui.in(mx, my, LX + 10, TOP + H - 30, LW - 20, 20), true);
+        u.button("cosback", LX + 10, TOP + H - 28, LW - 20, 20, "Gotowe",
+                Ui.in(mx, my, LX + 10, TOP + H - 28, LW - 20, 20), true);
 
         u.glass(PX, TOP, PW, H, radius);
         u.textCentered(Ui.Font.SMALL, "Przeciągnij, aby obrócić postać", PX + PW / 2, TOP + 16, Ui.MUTED);
@@ -211,7 +295,7 @@ public class CosmeticsScreen extends Screen {
         }
 
         u.glass(SX, TOP, SW, H, radius);
-        u.text(Ui.Font.HEAD, ITEMS[sel], SX + 14, TOP + 22, Ui.TEXT);
+        u.text(Ui.Font.HEAD, title(), SX + 14, TOP + 22, Ui.TEXT);
         int total = 0;
         for (Row r : rows) total += r.h(u, ROWS_W);
         scroll = MathHelper.clamp(scroll, 0, Math.max(0, total - ROWS_H));
@@ -259,19 +343,18 @@ public class CosmeticsScreen extends Screen {
     @Override
     public boolean mouseClicked(Click click, boolean doubled) {
         double mx = click.x() / scale - offX, my = click.y() / scale - offY;
-        for (int i = 0; i < ITEMS.length; i++) {
+        if (Ui.in(mx, my, LX + 10, TOP + 40, LW - 20, 24)) {
+            switchCategory(mx < LX + LW / 3.0 || click.button() == 1 ? -1 : 1);
+            return true;
+        }
+        for (int i = 0; i < listSize(); i++) {
             int[] r = itemRect(i);
             if (Ui.in(mx, my, r[0], r[1], r[2], r[3])) {
-                if (click.button() == 1 || sel == i) wear(i);      // prawy klik lub drugi klik: załóż / zdejmij
-                else if (!worn(i)) wear(i);
-                sel = i;
-                scroll = 0;
-                build();
-                ModConfig.save();
+                clickEntry(i, click.button());
                 return true;
             }
         }
-        if (Ui.in(mx, my, LX + 10, TOP + H - 30, LW - 20, 20)) {
+        if (Ui.in(mx, my, LX + 10, TOP + H - 28, LW - 20, 20)) {
             close();
             return true;
         }
