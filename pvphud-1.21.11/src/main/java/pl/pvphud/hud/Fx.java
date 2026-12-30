@@ -4,6 +4,8 @@ import net.minecraft.client.MinecraftClient;
 import net.minecraft.client.gui.DrawContext;
 import net.minecraft.client.network.PlayerListEntry;
 import net.minecraft.entity.Entity;
+import net.minecraft.entity.EntityType;
+import net.minecraft.entity.Ownable;
 import net.minecraft.entity.LivingEntity;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.world.GameMode;
@@ -60,7 +62,11 @@ public final class Fx {
     private static int hurtSnap;
 
     // Zabójstwo bez pakietu śmierci: serwer po prostu usuwa ofiarę, przenosi ją albo daje jej tryb widza.
-    private static final float LOW_HP = 12f;              // 6 serc: tyle musiał mieć cel, żeby zniknięcie uznać za śmierć
+    private static final float LOW_HP = 12f;              // 6 serc: próg dla "pełne życie i przeniesienie"
+    private static final float VANISH_HP = 8f;            // 4 serca: tylko tak słaby cel mógł zginąć od ciosu i zniknąć
+    private static final long VANISH_WAIT_MS = 500;       // tyle czekamy, czy cel albo jego perła jeszcze się pojawi
+    private static long goneMs;                           // kiedy cel zniknął (0 = już rozstrzygnięte)
+    private static long pearlMs;                          // ostatnio widziana perła celu
     private static java.util.UUID targetUuid;
     private static net.minecraft.util.math.Vec3d hitPos;  // gdzie stał w chwili ostatniego uderzenia
     private static net.minecraft.util.math.Vec3d myPos;
@@ -91,6 +97,8 @@ public final class Fx {
         myPos = null;
         lastHp = minHp = target.getHealth() + target.getAbsorptionAmount();
         gone = false;
+        goneMs = 0;
+        pearlMs = 0;
         noGuess = false;
         hitSpectator = isSpectator(mc);
     }
@@ -206,16 +214,26 @@ public final class Fx {
             return;
         }
 
+        watchPearls(mc);
+        boolean pearl = pearlMs != 0 && System.currentTimeMillis() - pearlMs < 3000;
+
         Entity e = mc.world.getEntityById(targetId);
         if (e == null || e.isRemoved()) {
             checkHit = false;
             if (!gone) {
                 gone = true;
+                goneMs = System.currentTimeMillis();
+            } else if (goneMs != 0 && System.currentTimeMillis() - goneMs >= VANISH_WAIT_MS) {
+                // samo zniknięcie to za mało (perła, teleport): potrzebne mało życia albo wypadnięte itemy
                 boolean near = lastPos != null && mine.distanceTo(lastPos) < 32;
-                boolean kill = !noGuess && near && listEntry(mc) != null
-                        && (since < 600 || (since < 1500 && lastHp <= LOW_HP));
-                System.out.println("[PvpHUD kill] cel zniknął: " + since + " ms po trafieniu, hp=" + lastHp
-                        + ", blisko=" + near + " -> " + (kill ? "ZABÓJSTWO" : "czekam na komunikat"));
+                boolean quick = goneMs - hitMs < 1200;
+                int drops = lastPos == null ? 0 : freshDrops(mc, lastPos);
+                boolean kill = !noGuess && !pearl && near && quick && listEntry(mc) != null
+                        && (lastHp <= VANISH_HP || drops >= 3);
+                System.out.println("[PvpHUD kill] cel zniknął: " + (goneMs - hitMs) + " ms po trafieniu, hp=" + lastHp
+                        + ", itemy=" + drops + ", perła=" + pearl + ", blisko=" + near
+                        + " -> " + (kill ? "ZABÓJSTWO" : "czekam na komunikat"));
+                goneMs = 0;
                 if (kill) startKill(lastPos);
             }
             return;   // targetId zostaje: komunikat o zabójstwie może przyjść chwilę później
@@ -227,7 +245,7 @@ public final class Fx {
         minHp = Math.min(minHp, lastHp);
 
         // "respawn" bez śmierci: cel miał mało życia, nagle ma pełne i jest daleko (perła życia nie odnawia)
-        if (!noGuess && since < 1500 && minHp <= LOW_HP && le.getHealth() >= le.getMaxHealth() - 0.5f
+        if (!noGuess && !pearl && since < 1500 && minHp <= LOW_HP && le.getHealth() >= le.getMaxHealth() - 0.5f
                 && lastPos.distanceTo(hitPos) > 14) {
             guessKill("pełne życie i przeniesienie", hitPos);
             return;
@@ -247,6 +265,29 @@ public final class Fx {
         if ((le.isDead() || le.getHealth() <= 0f || le.deathTime > 0)) {
             startKill(new net.minecraft.util.math.Vec3d(e.getX(), e.getY(), e.getZ()));
         }
+    }
+
+    /** Perła rzucona przez cel (po właścicielu, a gdy serwer go nie podaje: świeża perła tuż przy celu). */
+    private static void watchPearls(MinecraftClient mc) {
+        Entity target = mc.world.getEntityById(targetId);
+        for (Entity e : mc.world.getEntities()) {
+            if (e.getType() != EntityType.ENDER_PEARL) continue;
+            Entity owner = e instanceof Ownable o ? o.getOwner() : null;
+            boolean his = owner != null ? targetUuid.equals(owner.getUuid())
+                    : e.age < 10 && lastPos != null && e.squaredDistanceTo(target != null ? target.getX() : lastPos.x,
+                            target != null ? target.getY() + 1.5 : lastPos.y + 1.5,
+                            target != null ? target.getZ() : lastPos.z) < 9;
+            if (his) pearlMs = System.currentTimeMillis();
+        }
+    }
+
+    /** Ile świeżych itemów leży tam, gdzie zniknął cel (ekwipunek wypada przy śmierci). */
+    private static int freshDrops(MinecraftClient mc, net.minecraft.util.math.Vec3d pos) {
+        int n = 0;
+        for (Entity e : mc.world.getEntities()) {
+            if (e.getType() == EntityType.ITEM && e.age < 30 && e.squaredDistanceTo(pos.x, pos.y + 0.8, pos.z) < 9) n++;
+        }
+        return n;
     }
 
     // ------------------------------------------------------------ tworzenie

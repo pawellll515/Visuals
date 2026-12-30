@@ -45,6 +45,13 @@ public final class CubeFx {
     private static final int SEG = 10, BANDS = 6;     // siatka kuli
     private static final int TUBE = 6;                // boków rury szlaku
 
+    private static final float FADE_IN = 0.35f, FADE_OUT = 0.45f;   // sekundy przyjścia i odejścia aury
+    private static final long HIT_HOLD_MS = 1000;                  // tyle aura zostaje po uderzeniu
+    private static PlayerEntity shown, hitTarget;
+    private static long hitAt, fadeNs;
+    private static Object seenWorld;
+    private static float fade;                                     // 0 = brak, 1 = w pełni
+
     private static final Random RNG = new Random();
     private static final List<Cube> cubes = new ArrayList<>();
     private static int targetId = -1;
@@ -100,6 +107,20 @@ public final class CubeFx {
         WorldRenderEvents.AFTER_ENTITIES.register(CubeFx::render);
     }
 
+    /** Uderzenie gracza: aura zostaje na nim jeszcze przez chwilę, nawet bez patrzenia. */
+    public static void noteHit(PlayerEntity p) {
+        hitTarget = p;
+        hitAt = System.currentTimeMillis();
+    }
+
+    private static void hide() {
+        reset();
+        shown = null;
+        hitTarget = null;
+        fade = 0f;
+        fadeNs = 0;
+    }
+
     private static Vector3f randomUnit() {
         float x, y, z, l;
         do {
@@ -115,17 +136,40 @@ public final class CubeFx {
         MinecraftClient mc = MinecraftClient.getInstance();
         ModConfig k = ModConfig.I;
         if (!k.hudEnabled || !k.cubesEnabled || mc.player == null || mc.world == null) {
+            hide();
+            return;
+        }
+        if (shown != null && seenWorld != mc.world) hide();     // zmiana świata
+        seenWorld = mc.world;
+        if (hitTarget != null && (hitTarget.isRemoved()
+                || System.currentTimeMillis() - hitAt > HIT_HOLD_MS)) hitTarget = null;
+
+        PlayerEntity want = TargetTracker.lookedAt(mc);
+        if (want == null) want = hitTarget;
+        if (want != null && (want.isSpectator() || want.isRemoved())) want = null;
+
+        long frame = System.nanoTime();
+        float step = fadeNs == 0 ? 0f : Math.min(0.05f, (frame - fadeNs) / 1.0e9f);
+        fadeNs = frame;
+        if (want != null) {
+            if (shown == null || shown.getId() != want.getId()) fade = 0f;
+            shown = want;
+            fade = Math.min(1f, fade + step / FADE_IN);
+        } else {
+            fade = Math.max(0f, fade - step / FADE_OUT);
+            if (fade <= 0f) shown = null;
+        }
+        if (shown == null) {
             reset();
             return;
         }
-        PlayerEntity looked = TargetTracker.lookedAt(mc);
-        if (looked == null || looked.isSpectator()) {
-            reset();     // kursor zjechał z gracza: wszystko znika od razu
-            return;
-        }
+        PlayerEntity looked = shown;
+        float ease = fade * fade * (3f - 2f * fade);
+        float spread = 1f + 0.8f * (1f - ease);          // przylatuje z daleka i odlatuje na zewnątrz
+        float grow = 0.4f + 0.6f * ease;
         if (k.cubesStyle != 0) {                    // pozostałe style rysuje CubeStyles
             reset();
-            CubeStyles.render(ctx, looked);
+            CubeStyles.render(ctx, looked, ease, spread, grow);
             return;
         }
         MatrixStack ms = ctx.matrices();
@@ -154,14 +198,14 @@ public final class CubeFx {
 
         float speed = Math.max(0.1f, k.cubesSpeed);
         float trailTime = Math.max(0.05f, k.cubesTrail);
-        float R = Math.max(0.01f, k.cubesSize * 0.01f);
+        float R = Math.max(0.01f, k.cubesSize * 0.01f) * grow;
 
         for (Cube c : cubes) {
             if (k.cubesMode == 0) stepOrbit(c, dt, speed, hx, hy);
             else stepRandom(c, dt, speed, hx, hy);
-            c.wx = cx + c.rx;
-            c.wy = cy + c.ry;
-            c.wz = cz + c.rz;
+            c.wx = cx + c.rx * spread;
+            c.wy = cy + c.ry * spread;
+            c.wz = cz + c.rz * spread;
         }
         if (k.cubesMode == 1) separate();
 
@@ -181,7 +225,7 @@ public final class CubeFx {
             updateEmbers(c, dt, speed, R, embers);
         }
 
-        draw(ms, vcp, mc, k, clock, trailTime, R);
+        draw(ms, vcp, mc, k, clock, trailTime, R, ease);
     }
 
     private static void reset() {
@@ -446,14 +490,14 @@ public final class CubeFx {
     }
 
     private static void draw(MatrixStack ms, VertexConsumerProvider vcp, MinecraftClient mc, ModConfig k,
-                             float clock, float trailTime, float R) {
+                             float clock, float trailTime, float R, float visible) {
         Camera camera = mc.gameRenderer.getCamera();
         Vec3d cam = camera.getCameraPos();
         VertexConsumer vc = vcp.getBuffer(RenderLayers.debugQuads());
         Matrix4f m = ms.peek().getPositionMatrix();
 
         int base = k.cubesColor & 0xFFFFFF;
-        BASE_A = (k.cubesColor >>> 24) / 255f;
+        BASE_A = (k.cubesColor >>> 24) / 255f * visible;
         PAL_BASE = base;
         PAL_HOT = mix(base, 0xFFFFFF, 0.75f);
         PAL_L1 = mix(base, 0xFFFFFF, 0.45f);

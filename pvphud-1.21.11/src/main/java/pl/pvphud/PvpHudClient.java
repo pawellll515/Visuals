@@ -25,6 +25,7 @@ import pl.pvphud.hud.HitColor;
 import pl.pvphud.hud.Hud;
 import pl.pvphud.hud.TargetTracker;
 import pl.pvphud.hud.Warnings;
+import pl.pvphud.render.CubeFx;
 import pl.pvphud.render.WorldVisuals;
 
 public class PvpHudClient implements ClientModInitializer {
@@ -60,6 +61,7 @@ public class PvpHudClient implements ClientModInitializer {
                 TargetTracker.hit(p);
                 Combat.onHit(player, p);
                 Fx.onHit(p);
+                CubeFx.noteHit(p);
             }
             return ActionResult.PASS;
         });
