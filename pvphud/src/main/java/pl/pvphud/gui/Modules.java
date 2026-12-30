@@ -123,6 +123,14 @@ final class Modules {
             return r;
         }));
 
+        look.add(new Module("cosmetics", "Kosmetyki", "wings", () -> "Skrzydła i dodatki",
+                () -> k().cosmeticsEnabled, v -> k().cosmeticsEnabled = v, s -> {
+            List<Row> r = new ArrayList<>();
+            r.add(new Rows.Button("Otwórz edytor kosmetyków", () -> s.openChild(new CosmeticsScreen(s))));
+            r.add(info("Widzisz je tylko Ty: w widoku z trzeciej osoby (F5) i w edytorze."));
+            return r;
+        }));
+
         // ------------------------------------------------------------ Walka
         fight.add(new Module("hitcolor", "HitColor", "drop", () -> "Kolor trafionych",
                 () -> k().hitColorEnabled, v -> k().hitColorEnabled = v, s -> {

@@ -243,10 +243,16 @@ public class ConfigScreen extends Screen {
         return 44 + r * TILE_H + (r - 1) * TILE_GAP + 14 + (themeStrip() ? 66 : 0);
     }
 
+    /** Dół ostatniego rzędu kafelków (pasek motywów jest pod nim). */
+    private int themeY() {
+        int r = Math.max(1, (shown().size() + cols() - 1) / cols());
+        return GY + 44 + r * TILE_H + (r - 1) * TILE_GAP;
+    }
+
     private int[] themeRect(int i) {
         int n = Themes.ALL.length;
         int w = (GW - 28 - (n - 1) * 5) / n;
-        return new int[]{GX + 14 + i * (w + 5), GY + 44 + TILE_H + 26, w, 40};
+        return new int[]{GX + 14 + i * (w + 5), themeY() + 26, w, 40};
     }
 
     private void drawGrid(int mx, int my, float e) {
@@ -277,7 +283,7 @@ public class ConfigScreen extends Screen {
         if (themeStrip()) {
             float t = since(tabStart, 100, 1f);
             u.alpha = e * t;
-            u.text(Ui.Font.UI, "Szybki wybór motywu", GX + 14, GY + 44 + TILE_H + 17, Ui.TEXT);
+            u.text(Ui.Font.UI, "Szybki wybór motywu", GX + 14, themeY() + 17, Ui.TEXT);
             for (int i = 0; i < Themes.ALL.length; i++) {
                 Themes.Theme th = Themes.ALL[i];
                 int[] r = themeRect(i);

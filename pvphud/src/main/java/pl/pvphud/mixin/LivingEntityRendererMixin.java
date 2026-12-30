@@ -41,6 +41,7 @@ public abstract class LivingEntityRendererMixin {
         } else {
             KillCrystals.markState(null);                        // ten sam obiekt stanu służy innym graczom
         }
+        pl.pvphud.cosmetic.Cosmetics.hideVanillaCape(state);
         HitColor.beginEntity(state.hurt);
     }
 

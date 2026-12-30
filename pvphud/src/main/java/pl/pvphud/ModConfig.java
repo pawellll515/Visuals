@@ -92,6 +92,7 @@ public class ModConfig {
     public float markerCornerLen = 0.3f;    // długość rogu jako ułamek boku (0.5 = rogi się stykają)
     public boolean markerCornersSeparate = true; // rogi nigdy się nie łączą (maks. 0.45 boku)
     public float markerThickness = 0.18f;   // grubość linii jako ułamek połowy boku
+
     // ---- Kostki ze szlakiem (wokół gracza, na którego patrzę) ----
     public boolean cubesEnabled = true;
     public int cubesStyle = 0;              // indeks w CubeStyles.IDS (0 = meteoryt)
@@ -104,6 +105,53 @@ public class ModConfig {
     public boolean cubes3D = true;          // false = płaskie kwadraty (lżejsze)
     public boolean cubesSparks = true;      // iskry i poświata
 
+    // ---- Kosmetyki (tylko na naszej postaci) ----
+    /** Ustawienia jednego elementu. size 1 = 100%, offsetY w górę, offsetZ w tył, angle w stopniach. */
+    public static class Cosmetic {
+        public float size = 1f, offsetY = 0f, offsetZ = 0f, angle = 0f, alpha = 1f, speed = 1f, strength = 1f;
+        public int color1 = 0xFFFFFFFF, color2 = 0xFFCFE6FF;
+
+        public Cosmetic() {}
+        public Cosmetic(int color1, int color2) {
+            this.color1 = color1;
+            this.color2 = color2;
+        }
+    }
+
+    public boolean cosmeticsEnabled = true;
+    public int wingStyle = 0;               // 0 brak, 1 anioł, 2 demon
+    public Cosmetic angelWings = new Cosmetic(0xFFFFFFFF, 0xFFCFE6FF);
+    public Cosmetic demonWings = new Cosmetic(0xFF8E1420, 0xFF1C1014);
+    public boolean haloEnabled = false;
+    public Cosmetic halo = new Cosmetic(0xFFFFD84A, 0xFFFFF3B0);
+    public boolean wingsHideElytra = true;
+    /** Pozostałe elementy (poza skrzydłami anioła, demona i aureolą, które mają własne pola). */
+    public java.util.Map<String, Cosmetic> cosItems = new java.util.LinkedHashMap<>();
+    public List<String> cosWorn = new ArrayList<>();
+
+    public Cosmetic item(String key) {
+        return switch (key) {
+            case "angel" -> angelWings;
+            case "demon" -> demonWings;
+            case "halo" -> halo;
+            default -> cosItems.computeIfAbsent(key, k -> pl.pvphud.cosmetic.Catalog.get(k).defaults());
+        };
+    }
+
+    public void setItem(String key, Cosmetic c) {
+        switch (key) {
+            case "angel" -> angelWings = c;
+            case "demon" -> demonWings = c;
+            case "halo" -> halo = c;
+            default -> cosItems.put(key, c);
+        }
+    }
+
+    /** Ustawienia wybranych skrzydeł albo null, gdy nie ma żadnych. */
+    public Cosmetic wings() {
+        return wingStyle >= 1 && wingStyle <= pl.pvphud.cosmetic.Catalog.WINGS.length
+                ? item(pl.pvphud.cosmetic.Catalog.WINGS[wingStyle - 1]) : null;
+    }
 
     // ---- Hitboxy ----
     public boolean hitboxEnabled = false;
@@ -248,6 +296,11 @@ public class ModConfig {
             if (c.crossPixels == null || c.crossPixels.length != CROSS_N * CROSS_N) c.crossPixels = defaultCross();
             if (c.poses == null) c.poses = new java.util.LinkedHashMap<>();
             if (c.counterItems == null) c.counterItems = new ArrayList<>();
+            if (c.angelWings == null) c.angelWings = new Cosmetic(0xFFFFFFFF, 0xFFCFE6FF);
+            if (c.demonWings == null) c.demonWings = new Cosmetic(0xFF8E1420, 0xFF1C1014);
+            if (c.halo == null) c.halo = new Cosmetic(0xFFFFD84A, 0xFFFFF3B0);
+            if (c.cosItems == null) c.cosItems = new java.util.LinkedHashMap<>();
+            if (c.cosWorn == null) c.cosWorn = new ArrayList<>();
             migrate(c);
             return c;
         } catch (Exception e) {
