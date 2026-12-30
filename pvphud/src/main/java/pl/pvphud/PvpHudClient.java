@@ -14,7 +14,6 @@ import net.minecraft.client.util.InputUtil;
 import net.minecraft.entity.player.PlayerEntity;
 import net.minecraft.util.ActionResult;
 import org.lwjgl.glfw.GLFW;
-import pl.pvphud.cosmetic.Cosmetics;
 import pl.pvphud.gui.ConfigScreen;
 import pl.pvphud.hud.ClickStats;
 import pl.pvphud.hud.Combat;
@@ -50,7 +49,6 @@ public class PvpHudClient implements ClientModInitializer {
             Extras.tick();
             Extras.tick(mc);
             Hud.tick();
-            Cosmetics.tick(mc);
         });
 
         HudRenderCallback.EVENT.register((ctx, tickCounter) -> Hud.render(ctx));
@@ -78,6 +76,5 @@ public class PvpHudClient implements ClientModInitializer {
         ClientPlayConnectionEvents.DISCONNECT.register((handler, client) -> ServerProfiles.onLeave());
 
         WorldVisuals.init();
-        Cosmetics.init();
     }
 }

@@ -32,37 +32,39 @@ public final class CubeStyles {
     private static boolean sparks;
     private static float camX, camY, camZ;              // kamera w układzie celu
 
-    static void render(WorldRenderContext ctx, PlayerEntity target) {
+    static void render(WorldRenderContext ctx, PlayerEntity target, float visible, float spread, float grow) {
         MatrixStack ms = ctx.matrixStack();
         VertexConsumerProvider vcp = ctx.consumers();
         if (ms == null || vcp == null) return;
         MinecraftClient mc = MinecraftClient.getInstance();
         Vec3d feet = target.getLerpedPos(mc.getRenderTickCounter().getTickDelta(false));
-        draw(feet, target.getWidth() * 0.5f, target.getHeight(), ModConfig.I.cubesStyle, (System.nanoTime() - T0) / 1.0e9f);
+        draw(feet, target.getWidth() * 0.5f, target.getHeight(), ModConfig.I.cubesStyle, (System.nanoTime() - T0) / 1.0e9f,
+                visible, spread, grow);
         M.flush(vcp.getBuffer(RenderLayer.getDebugQuads()), ms.peek().getPositionMatrix());
     }
 
-    private static void draw(Vec3d feet, float halfWidth, float bodyHeight, int style, float clock) {
+    private static void draw(Vec3d feet, float halfWidth, float bodyHeight, int style, float clock,
+                             float visible, float spread, float grow) {
         ModConfig k = ModConfig.I;
         M.baseX = feet.x;
         M.baseY = feet.y;
         M.baseZ = feet.z;
-        M.sx = 1f;
+        M.sx = spread;
         M.sz = 0f;
         M.ax = 0f;
-        M.az = 1f;
+        M.az = spread;
         M.begin();
         Vec3d cam = MinecraftClient.getInstance().gameRenderer.getCamera().getPos();
-        camX = (float) (cam.x - feet.x);
+        camX = (float) (cam.x - feet.x) / spread;
         camY = (float) (cam.y - feet.y);
-        camZ = (float) (cam.z - feet.z);
+        camZ = (float) (cam.z - feet.z) / spread;
 
         count = Math.max(1, Math.min(3, k.cubesCount));
         color = k.cubesColor & 0xFFFFFF;
         light = mix(color, 0xFFFFFF, 0.65f);
         dark = mix(color, 0x000000, 0.45f);
-        alpha = (k.cubesColor >>> 24) / 255f;
-        size = Math.max(0.01f, k.cubesSize * 0.01f);
+        alpha = (k.cubesColor >>> 24) / 255f * visible;
+        size = Math.max(0.01f, k.cubesSize * 0.01f) * grow;
         trail = Math.max(0.05f, k.cubesTrail);
         speed = Math.max(0.1f, k.cubesSpeed);
         sparks = k.cubesSparks;
